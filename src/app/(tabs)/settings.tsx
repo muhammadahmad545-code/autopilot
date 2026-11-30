@@ -1,18 +1,15 @@
-import { Button, Card, Chip, Hero, ListItem, Screen, SectionTitle, SegmentedControl, TAB_BAR_SPACE, Text, TextField, UpdateCard, themePreference, toMessage, useTheme, useToast, useUpdater } from '@basalt/core';
+import { Button, Card, Chip, Hero, ListItem, Screen, SectionTitle, SegmentedControl, TAB_BAR_SPACE, Text, TextField, UpdatesSection, themePreference, toMessage, useTheme, useToast, useUpdater } from '@basalt/core';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
-import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import ClipboardPaste from 'lucide-react-native/icons/clipboard-paste';
 import ArchiveRestore from 'lucide-react-native/icons/archive-restore';
-import Code from 'lucide-react-native/icons/code';
 import HardDriveDownload from 'lucide-react-native/icons/hard-drive-download';
 import LayoutGrid from 'lucide-react-native/icons/layout-grid';
 import PanelTop from 'lucide-react-native/icons/panel-top';
 import SquareDashed from 'lucide-react-native/icons/layout-dashboard';
 import KeyRound from 'lucide-react-native/icons/key-round';
 import MapPin from 'lucide-react-native/icons/map-pin';
-import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import Share2 from 'lucide-react-native/icons/share-2';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sparkles from 'lucide-react-native/icons/sparkles';
@@ -25,7 +22,7 @@ import { backupFileName, exportRules, importRules, makeBackup, mergeRules, readB
 import Engine from '../../../modules/autopilot-engine';
 import { CITIES, METHODS, PRAYERS, PRAYER_LABELS, prayerTimes } from '../../lib/prayer';
 import type { CalcMethod } from '../../lib/prayer';
-import { REPO_URL, UPDATE_SOURCE, locationSetting, methodSetting, onboardedSetting, rulesSetting, schoolSetting } from '../../lib/settings';
+import { UPDATE_SOURCE, locationSetting, methodSetting, onboardedSetting, rulesSetting, schoolSetting } from '../../lib/settings';
 
 const THEME_LABEL = { system: 'System', light: 'Light', dark: 'Dark' } as const;
 
@@ -247,22 +244,12 @@ export default function Settings() {
       </Card>
 
       <SectionTitle title="Updates" />
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyStrong">Version {updater.currentVersion}</Text>
-          <Text variant="caption" color="textMuted">
-            Updates come from this app’s GitHub releases.
-          </Text>
-        </View>
-        <Button label="Check" icon={RefreshCw} variant="secondary" loading={updater.state.phase === 'checking'} onPress={() => void updater.check()} />
-      </Card>
-      <UpdateCard updater={updater} />
+      <UpdatesSection updater={updater} />
 
       <Card style={{ paddingVertical: spacing.xs }}>
         <ListItem title="Permissions" subtitle="See what each rule needs" icon={KeyRound} chevron onPress={() => router.push('/permissions')} />
         <ListItem title="Private by design" subtitle="Rules, logs and your location never leave the phone. The only network request is the update check." icon={ShieldCheck} iconTone="success" />
         <ListItem title="Show the introduction again" icon={Sparkles} chevron onPress={() => onboardedSetting.set(false)} />
-        <ListItem title="Source code" subtitle="MIT licensed on GitHub" icon={Code} chevron onPress={() => void Linking.openURL(REPO_URL)} />
       </Card>
     </Screen>
   );
