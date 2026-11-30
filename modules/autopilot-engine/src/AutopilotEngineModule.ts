@@ -27,6 +27,12 @@ declare class AutopilotEngineModule extends NativeModule<Events> {
   refresh(): void;
   /** Add New rule and Recipes to the launcher icon's long-press menu. */
   installShortcuts(): boolean;
+  /** Android's "Save to" screen. Null when cancelled. */
+  pickBackupDestination(name: string): Promise<string | null>;
+  /** Android's file picker. Null when cancelled. */
+  pickBackupFile(): Promise<string | null>;
+  writeText(uri: string, text: string): Promise<void>;
+  readText(uri: string): Promise<string>;
 }
 
 export default requireNativeModule<AutopilotEngineModule>('AutopilotEngine');

@@ -4,7 +4,9 @@ import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import ClipboardPaste from 'lucide-react-native/icons/clipboard-paste';
+import ArchiveRestore from 'lucide-react-native/icons/archive-restore';
 import Code from 'lucide-react-native/icons/code';
+import HardDriveDownload from 'lucide-react-native/icons/hard-drive-download';
 import LayoutGrid from 'lucide-react-native/icons/layout-grid';
 import PanelTop from 'lucide-react-native/icons/panel-top';
 import SquareDashed from 'lucide-react-native/icons/layout-dashboard';
@@ -16,9 +18,11 @@ import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Palette from 'lucide-react-native/icons/palette';
 import React, { useMemo, useState } from 'react';
-import { Share, View } from 'react-native';
+import { Alert, Share, View } from 'react-native';
+import * as Application from 'expo-application';
 import { prayerHorizon, saveRules, syncEngine } from '../../lib/engine';
-import { exportRules, importRules } from '../../lib/transfer';
+import { backupFileName, exportRules, importRules, makeBackup, mergeRules, readBackup } from '../../lib/transfer';
+import Engine from '../../../modules/autopilot-engine';
 import { CITIES, METHODS, PRAYERS, PRAYER_LABELS, prayerTimes } from '../../lib/prayer';
 import type { CalcMethod } from '../../lib/prayer';
 import { REPO_URL, UPDATE_SOURCE, locationSetting, methodSetting, onboardedSetting, rulesSetting, schoolSetting } from '../../lib/settings';
@@ -67,6 +71,59 @@ export default function Settings() {
       toast(`Imported ${incoming.length} rule${incoming.length === 1 ? '' : 's'}, turned off for you to review${skipped ? ` (${skipped} skipped)` : ''}.`, 'success');
     } catch (error) {
       toast(toMessage(error), 'danger');
+    }
+  };
+
+  const [busy, setBusy] = useState<'save' | 'restore' | null>(null);
+
+  const saveBackupFile = async () => {
+    setBusy('save');
+    try {
+      const uri = await Engine.pickBackupDestination(backupFileName());
+      if (!uri) return;
+      await Engine.writeText(uri, makeBackup(rules, { location, method, school }, Application.nativeApplicationVersion ?? ''));
+      Alert.alert('Backup saved', `${rules.length} rule${rules.length === 1 ? '' : 's'} and your prayer-time settings are in the file. On a new phone, install Autopilot and use Restore from a backup.`);
+    } catch (error) {
+      toast(toMessage(error, 'Could not save the backup.'), 'danger');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restoreBackupFile = async () => {
+    setBusy('restore');
+    try {
+      const uri = await Engine.pickBackupFile();
+      if (!uri) return;
+      const back = readBackup(await Engine.readText(uri));
+      const when = back.exportedAt > 0 ? new Date(back.exportedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'an unknown date';
+      Alert.alert(
+        'Restore this backup?',
+        `Made ${when}, with ${back.rules.length} rule${back.rules.length === 1 ? '' : 's'}.\n\nRules already on this phone are kept; the others are added with their on/off state. Your location and prayer-time method are replaced by the backup's. Some rules may need permissions granted again on this phone.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Restore',
+            onPress: () => {
+              // Settings first: prayer rules are scheduled from the location and method.
+              if (back.settings.location) setLocation(back.settings.location);
+              if (back.settings.method) setMethod(back.settings.method);
+              if (back.settings.school) setSchool(back.settings.school);
+              const { rules: merged, added } = mergeRules(rulesSetting.get(), back.rules);
+              const error = saveRules(merged);
+              if (error) return toast(error, 'danger');
+              const parts = [`${added} rule${added === 1 ? '' : 's'} added`];
+              if (back.rules.length - added > 0) parts.push(`${back.rules.length - added} already here`);
+              if (back.skipped > 0) parts.push(`${back.skipped} could not be read`);
+              Alert.alert('Restore finished', `${parts.join(', ')}. Your prayer-time settings now match the backup.`);
+            },
+          },
+        ],
+      );
+    } catch (error) {
+      toast(toMessage(error, 'Could not open that file.'), 'danger');
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -151,12 +208,28 @@ export default function Settings() {
       </Card>
 
       <SectionTitle title="Backup and share" />
+      <Card style={{ paddingVertical: spacing.xs }}>
+        <ListItem
+          title="Back up to a file"
+          subtitle={busy === 'save' ? 'Saving…' : 'Every rule (on or off) and your prayer-time settings, for a new phone or safekeeping. Save it to Downloads, Drive or anywhere.'}
+          icon={HardDriveDownload}
+          chevron
+          onPress={busy ? undefined : () => void saveBackupFile()}
+        />
+        <ListItem
+          title="Restore from a backup"
+          subtitle={busy === 'restore' ? 'Restoring…' : 'Bring back rules and settings from an Autopilot backup file'}
+          icon={ArchiveRestore}
+          chevron
+          onPress={busy ? undefined : () => void restoreBackupFile()}
+        />
+      </Card>
       <Card style={{ gap: spacing.sm }}>
         <Text variant="caption" color="textMuted">
-          Export sends your rules as text you can save or send to another phone. To import, copy that text and tap Import. Imported rules start turned off so you can review them.
+          Or share rules as text with someone else. To import, copy that text and tap Import. Imported rules start turned off so you can review them.
         </Text>
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-          <Button label="Export rules" icon={Share2} variant="secondary" onPress={() => void exportAll()} style={{ flex: 1 }} />
+          <Button label="Share rules" icon={Share2} variant="secondary" onPress={() => void exportAll()} style={{ flex: 1 }} />
           <Button label="Import" icon={ClipboardPaste} variant="secondary" onPress={() => void importFromClipboard()} style={{ flex: 1 }} />
         </View>
       </Card>

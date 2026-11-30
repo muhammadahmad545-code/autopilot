@@ -76,6 +76,58 @@ adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >
 scroll_top; scroll_top
 expect "Running on this phone" 10 "a second tap on the tile resumes"
 
+# Backup to a file and restore: save through Android's Save screen, restore the same file (nothing is
+# added twice), then restore a backup from "another phone" with one extra rule.
+tap_alert() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
+open_in_picker() {
+  if ! has_text "$1"; then tap_text "Show roots"; sleep 2; tap_text "Downloads" || tap_text "Download"; sleep 4; fi
+  tap_text "$1"; sleep 4
+}
+adb shell "find /sdcard/Download -name 'autopilot-backup-*' -delete" >/dev/null 2>&1
+adb shell am force-stop dev.basalt.autopilot; sleep 1
+adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+wait_contains "Settings" 20 >/dev/null
+tap_text "Settings"; sleep 3
+scroll_to "Back up to a file" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
+tap_text "Back up to a file"; sleep 5
+shot e2e-backup-save-screen
+tap_alert "Save"; sleep 3
+expect "are in the file" 20 "backup saved through Android's Save screen"
+tap_alert "OK"; sleep 1
+BACKUP=$(adb shell "find /sdcard/Download -name 'autopilot-backup-*.json'" 2>/dev/null | tr -d '\r' | head -1)
+if [ -n "$BACKUP" ] && adb shell cat "$BACKUP" | grep -q "Charging confirmation"; then pass "backup file holds the rules ($BACKUP)"; else fail "backup file holds the rules"; fi
+
+# The same file again: everything is already here.
+scroll_to "Restore from a backup" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
+tap_text "Restore from a backup"; sleep 5
+open_in_picker "$(basename "${BACKUP:-autopilot-backup.json}")"
+expect "Restore this backup?" 15 "the backup opens and asks before restoring"
+tap_alert "Restore"; sleep 2
+expect "0 rules added" 15 "restoring the same backup twice adds nothing"
+tap_alert "OK"; sleep 1
+
+# A backup from another phone with one more rule.
+adb exec-out cat "$BACKUP" > "$OUT/backup.json" 2>/dev/null
+python3 - "$OUT/backup.json" "$OUT/autopilot-backup-other-phone.json" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))
+r = dict(b['rules'][0]); r['id'] = 'other-phone-rule-1'; r['name'] = 'From my old phone'; r['enabled'] = False
+b['rules'] = [r]
+json.dump(b, open(sys.argv[2], 'w'))
+PY
+adb push "$OUT/autopilot-backup-other-phone.json" /sdcard/Download/autopilot-backup-other-phone.json >/dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1; sleep 3
+scroll_to "Restore from a backup" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
+tap_text "Restore from a backup"; sleep 5
+open_in_picker "autopilot-backup-other-phone.json"
+expect "Restore this backup?" 15 "the other phone's backup opens"
+tap_alert "Restore"; sleep 2
+expect "1 rule added" 15 "the other phone's rule is restored"
+tap_alert "OK"; sleep 1
+tap_text "Rules"; sleep 3
+expect "From my old phone" 15 "the restored rule is on the Rules tab"
+shot e2e-restored-rule
+
 # Appearance: change accent, font, background, depth and navigation; the screen previews the draft,
 # Apply uses it everywhere, and it is still there after the app restarts.
 # Swatches and font rows are found by their accessibility label (content-desc), not their text.

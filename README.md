@@ -8,6 +8,11 @@
 
 Pick the file ending in **`-arm64-v8a.apk`**: that is the right one for almost every phone from the last several years. `-armeabi-v7a.apk` is for older 32-bit phones and `-x86_64.apk` for emulators and Chromebooks. Installed apps update themselves to the matching file.
 
+## What's new in 1.5
+
+- **Backup to a file for a new phone:** Settings → *Back up to a file* saves every rule (with its on/off state) and your prayer-time settings through Android's "Save to" screen. On the new phone, *Restore from a backup* brings them back. Rules already on the phone are kept, so restoring twice adds nothing; every rule in the file is checked before it is used.
+- Sharing rules as text with someone else still works (*Share rules* / *Import*); those rules start turned off for review.
+
 ## What's new in 1.4
 
 - **Appearance, your way:** Settings → Appearance. Pick the theme (system, light, dark), an accent from 12 presets or any colour with the colour picker, a background tone (neutral, warm, cool, tinted or pure black), the font (Inter, Manrope, Space Grotesk, Lora or the system font), text size and bold text, density, corner shape, depth (flat, soft shadows or glass), the navigation bar style and animations.
