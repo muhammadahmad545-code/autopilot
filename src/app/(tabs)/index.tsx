@@ -29,7 +29,18 @@ export default function Rules() {
   const [pause, setPause] = useState(readPause);
   const [pauseMenu, setPauseMenu] = useState(false);
   const paused = pause.paused;
-  useFocusEffect(useCallback(() => setPause(readPause()), []));
+  // The Quick Settings tile and the widget can pause or resume while this screen is showing (pulling
+  // down the shade does not tell the app it lost focus), so check the engine every few seconds too.
+  useFocusEffect(
+    useCallback(() => {
+      setPause(readPause());
+      const id = setInterval(() => {
+        const next = readPause();
+        setPause((prev) => (prev.paused === next.paused && prev.until === next.until ? prev : next));
+      }, 3000);
+      return () => clearInterval(id);
+    }, []),
+  );
   // The Quick Settings tile and the widget can pause or resume while the app is in the background.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {

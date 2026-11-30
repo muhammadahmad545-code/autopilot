@@ -12,6 +12,7 @@ Pick the file ending in **`-arm64-v8a.apk`**: that is the right one for almost e
 
 - **Backup to a file for a new phone:** Settings → *Back up to a file* saves every rule (with its on/off state) and your prayer-time settings through Android's "Save to" screen. On the new phone, *Restore from a backup* brings them back. Rules already on the phone are kept, so restoring twice adds nothing; every rule in the file is checked before it is used.
 - Sharing rules as text with someone else still works (*Share rules* / *Import*); those rules start turned off for review.
+- **Fix:** pausing or resuming from the Quick Settings tile while Autopilot is open now updates the Rules screen within a few seconds (before, it showed the old status until you left the app).
 
 ## What's new in 1.4
 
