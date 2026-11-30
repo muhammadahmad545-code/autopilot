@@ -79,6 +79,27 @@ expect "Running on this phone" 10 "a second tap on the tile resumes"
 # Backup to a file and restore: save through Android's Save screen, restore the same file (nothing is
 # added twice), then restore a backup from "another phone" with one extra rule.
 tap_alert() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
+# Scroll until a row's text sits between the header and the tab bar, then tap it.
+tap_row() {
+  for i in $(seq 1 12); do
+    dump
+    xy=$(python3 - "$1" <<'PY'
+import re, sys
+xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+for m in re.finditer(r'<node [^>]*>', xml):
+    n = m.group(0)
+    if f'text="{sys.argv[1]}"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
+PY
+)
+    y=${xy#* }
+    if [ -n "$xy" ] && [ "$y" -gt 90 ] && [ "$y" -lt 540 ]; then adb shell input tap $xy; echo "tapped row '$1' at $xy"; return 0; fi
+    if [ -n "$xy" ] && [ "$y" -le 90 ]; then adb shell input swipe 160 250 160 400 300; else adb shell input swipe 160 450 160 300 300; fi
+    sleep 1
+  done
+  echo "could not reach row '$1'"; return 1
+}
 open_in_picker() {
   if ! has_text "$1"; then tap_text "Show roots"; sleep 2; tap_text "Downloads" || tap_text "Download"; sleep 4; fi
   tap_text "$1"; sleep 4
@@ -88,8 +109,7 @@ adb shell am force-stop dev.basalt.autopilot; sleep 1
 adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
 wait_contains "Settings" 20 >/dev/null
 tap_text "Settings"; sleep 3
-scroll_to "Back up to a file" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
-tap_text "Back up to a file"; sleep 5
+tap_row "Back up to a file"; sleep 5
 shot e2e-backup-save-screen
 tap_alert "Save"; sleep 3
 expect "are in the file" 20 "backup saved through Android's Save screen"
@@ -98,8 +118,7 @@ BACKUP=$(adb shell "find /sdcard/Download -name 'autopilot-backup-*.json'" 2>/de
 if [ -n "$BACKUP" ] && adb shell cat "$BACKUP" | grep -q "Charging confirmation"; then pass "backup file holds the rules ($BACKUP)"; else fail "backup file holds the rules"; fi
 
 # The same file again: everything is already here.
-scroll_to "Restore from a backup" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
-tap_text "Restore from a backup"; sleep 5
+tap_row "Restore from a backup"; sleep 5
 open_in_picker "$(basename "${BACKUP:-autopilot-backup.json}")"
 expect "Restore this backup?" 15 "the backup opens and asks before restoring"
 tap_alert "Restore"; sleep 2
@@ -117,8 +136,7 @@ json.dump(b, open(sys.argv[2], 'w'))
 PY
 adb push "$OUT/autopilot-backup-other-phone.json" /sdcard/Download/autopilot-backup-other-phone.json >/dev/null
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1; sleep 3
-scroll_to "Restore from a backup" >/dev/null; adb shell input swipe 160 420 160 270 300; sleep 1
-tap_text "Restore from a backup"; sleep 5
+tap_row "Restore from a backup"; sleep 5
 open_in_picker "autopilot-backup-other-phone.json"
 expect "Restore this backup?" 15 "the other phone's backup opens"
 tap_alert "Restore"; sleep 2
