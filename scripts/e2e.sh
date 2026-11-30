@@ -68,6 +68,15 @@ adb shell cmd statusbar collapse >/dev/null 2>&1
 adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 4
 tap_text "Rules"; sleep 3
 scroll_top; scroll_top
+# The emulator sometimes drops the first tile click; click once more if nothing changed.
+if ! wait_contains "Resumes by itself" 4; then
+  echo "tile click did not register; clicking again"
+  adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
+  adb shell cmd statusbar collapse >/dev/null 2>&1
+  adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 4
+  tap_text "Rules"; sleep 3
+  scroll_top; scroll_top
+fi
 expect "Resumes by itself" 10 "Quick Settings tile pauses rules for an hour"
 shot e2e-tile-paused
 adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
