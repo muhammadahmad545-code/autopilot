@@ -65,27 +65,29 @@ grep -q "dev.basalt.autopilot/expo.modules.autopilotengine.StatusWidget" "$OUT/a
 
 # Quick Settings tile pauses for an hour, and a second tap resumes.
 TILE=dev.basalt.autopilot/expo.modules.autopilotengine.PauseTileService
+# The status card is at the very top of the Rules screen; swipe well within the list to get there.
+to_the_top() { for i in 1 2 3 4 5 6 7 8; do adb shell input swipe 160 150 160 620 250; done; sleep 2; }
 adb shell cmd statusbar add-tile $TILE >/dev/null 2>&1
 adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
 adb shell cmd statusbar collapse >/dev/null 2>&1
 adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 4
 tap_text "Rules"; sleep 3
-scroll_top; scroll_top
+to_the_top
 # The emulator sometimes drops the first tile click; click once more if nothing changed.
-if ! wait_contains "Resumes by itself" 4; then
+if ! wait_contains "Resumes by itself" 6; then
   echo "tile click did not register; clicking again"
   adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
   adb shell cmd statusbar collapse >/dev/null 2>&1
   adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 4
   tap_text "Rules"; sleep 3
-  scroll_top; scroll_top
+  to_the_top
 fi
 expect "Resumes by itself" 10 "Quick Settings tile pauses rules for an hour"
 shot e2e-tile-paused
 adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
 adb shell cmd statusbar collapse >/dev/null 2>&1
 adb shell monkey -p dev.basalt.autopilot -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 4
-scroll_top; scroll_top
+to_the_top
 expect "Running on this phone" 10 "a second tap on the tile resumes"
 
 # Backup to a file and restore: save through Android's Save screen, restore the same file (nothing is
@@ -245,15 +247,15 @@ tap_text "New rule"; sleep 4
 tap_desc "Name" || tap_text "e.g. Quiet at night"; sleep 1
 type_text "Battery 83"; sleep 1
 kb_hide
-tap_text "Battery level"; sleep 2
+tap_desc "Battery level" || tap_text "Battery level"; sleep 2
 tap_desc "Battery level: 20%. Tap to type a value"; sleep 2
 adb shell input keyevent KEYCODE_MOVE_END
 for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done
 type_text "83"; adb shell input keyevent KEYCODE_ENTER; sleep 2
 kb_hide
-expect "drops below 83%" 8 "battery level can be set to any value (83%)"
+if desc_y "Battery level: 83%. Tap to type a value" | grep -q .; then pass "battery level can be set to any value (83%)"; else fail "battery level can be set to any value (83%)"; fi
 shot e2e-battery-83
-tap_text "Vibrate"; sleep 1
+tap_desc "Vibrate" || tap_text "Vibrate"; sleep 1
 tap_text "Save"; sleep 3
 expect "Battery 83" 10 "the 83% rule is saved"
 adb shell dumpsys battery unplug >/dev/null 2>&1
@@ -272,7 +274,7 @@ before=$(ringer_mode); echo "ringer before: $before"
 tap_text "Rules"; sleep 2
 scroll_top
 tap_text "New rule"; sleep 4
-tap_text "Ringer mode"; sleep 2
+tap_desc "Ringer mode" || tap_text "Ringer mode"; sleep 2
 tap_desc "Put things back afterwards" || tap_text "Put things back afterwards"; sleep 2
 for i in 1 2 3 4 5 6; do has_text "after 30 min" && break; adb shell input swipe 160 450 160 250 300; sleep 1; done
 tap_desc "Put back after: after 30 min. Tap to type a value"; sleep 2
@@ -280,7 +282,7 @@ adb shell input keyevent KEYCODE_MOVE_END
 for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done
 type_text "1"; adb shell input keyevent KEYCODE_ENTER; sleep 2
 kb_hide
-expect "after 1 min" 8 "put-back time can be set to 1 minute"
+if desc_y "Put back after: after 1 min. Tap to type a value" | grep -q .; then pass "put-back time can be set to 1 minute"; else fail "put-back time can be set to 1 minute"; shot fail-put-back-1-min; fi
 shot e2e-restore-rule
 tap_text "Test now"; sleep 3
 during=$(ringer_mode); echo "ringer during: $during"

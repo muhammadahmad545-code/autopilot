@@ -1,14 +1,14 @@
 import { Button, Card, Chip, Header, IconButton, ListItem, Pressable, Screen, SectionTitle, SegmentedControl, Text, TextField, Toggle, toMessage, useTheme, useToast } from '@basalt/core';
 import * as Crypto from 'expo-crypto';
-import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import CircleAlert from 'lucide-react-native/icons/circle-exclamation-point';
 import Copy from 'lucide-react-native/icons/copy';
 import FlaskConical from 'lucide-react-native/icons/flask-conical';
 import Plus from 'lucide-react-native/icons/plus';
 import Trash2 from 'lucide-react-native/icons/trash';
 import X from 'lucide-react-native/icons/x';
-import React, { useMemo, useRef, useState } from 'react';
-import { Alert, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, View } from 'react-native';
 import { DayPicker } from '../../components/DayPicker';
 import { ACTION_ICONS, TRIGGER_ICONS } from '../../components/icons';
 import { Stepper, TimeField } from '../../components/Stepper';
@@ -73,19 +73,33 @@ export default function RuleEditor() {
   const initial = useRef(JSON.stringify(draft));
   const dirty = JSON.stringify(draft) !== initial.current;
 
-  // Going back with unsaved changes asks first, so a half-made rule is never lost by accident.
-  const allowLeave = usePreventRemove(dirty, ({ repeat }) => {
+  const left = useRef(false);
+  const allowLeave = () => {
+    left.current = true;
+  };
+
+  /** Going back with unsaved changes asks first, so a half-made rule is never lost by accident. */
+  const leave = () => {
+    if (!dirty || left.current) return router.back();
     Alert.alert('Discard changes?', 'This rule has changes that are not saved yet.', [
       { text: 'Keep editing', style: 'cancel' },
       {
         text: 'Discard',
         style: 'destructive',
         onPress: () => {
-          allowLeave();
-          repeat();
+          left.current = true;
+          router.back();
         },
       },
     ]);
+  };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirty || left.current) return false;
+      leave();
+      return true;
+    });
+    return () => sub.remove();
   });
 
   const errors = useMemo(() => validate(draft), [draft]);
@@ -166,7 +180,7 @@ export default function RuleEditor() {
       <Header
         title={existing ? 'Edit rule' : 'New rule'}
         subtitle={describeTrigger(draft.trigger)}
-        onBack={() => router.back()}
+        onBack={leave}
         right={
           existing ? (
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
