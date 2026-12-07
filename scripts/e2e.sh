@@ -1,10 +1,31 @@
 # Autopilot end-to-end: save a recipe, trigger it with a simulated charger, check the activity
 # log, then pause for an hour and resume. Sourced by smoke.sh (helpers come from there).
 
+# Scroll until a text sits between the header and the tab bar, then tap it (lists are longer than the screen).
+tap_visible() {
+  for i in $(seq 1 12); do
+    dump
+    xy=$(python3 - "$1" <<'PY'
+import re, sys
+xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+for m in re.finditer(r'<node [^>]*>', xml):
+    n = m.group(0)
+    if f'text="{sys.argv[1]}"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
+PY
+)
+    y=${xy#* }
+    if [ -n "$xy" ] && [ "$y" -gt 90 ] && [ "$y" -lt 540 ]; then adb shell input tap $xy; echo "tapped '$1' at $xy"; return 0; fi
+    if [ -n "$xy" ] && [ "$y" -le 90 ]; then adb shell input swipe 160 250 160 400 300; else adb shell input swipe 160 450 160 300 300; fi
+    sleep 1
+  done
+  echo "could not reach '$1'"; return 1
+}
 adb shell dumpsys battery unplug >/dev/null 2>&1
 tap_text "Recipes"; sleep 4
 expect "Charging confirmation" 6 "recipes list shows"
-tap_text "Charging confirmation"; sleep 4
+tap_visible "Charging confirmation"; sleep 4
 expect "Test now" 15 "rule editor opens from a recipe"
 tap_text "Save"; sleep 4
 tap_text "Rules"; sleep 4
@@ -34,7 +55,7 @@ expect "Running on this phone" 10 "resume brings rules back"
 
 # A broken rule must not save: a reminder with no title.
 tap_text "New rule"; sleep 4
-tap_text "Show a reminder"; sleep 2
+tap_visible "Show a reminder"; sleep 2
 tap_text "Save"; sleep 2
 expect "Give the rule a name" 8 "editor rejects an unnamed rule"
 adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -45,7 +66,7 @@ tap_text "Discard" || tap_text "DISCARD"; sleep 2
 # Battery saver trigger: save the recipe, switch battery saver on, check the log.
 adb shell dumpsys battery unplug >/dev/null 2>&1
 tap_text "Recipes"; sleep 4
-scroll_to "Battery saver helper" && tap_text "Battery saver helper"; sleep 4
+tap_visible "Battery saver helper"; sleep 4
 expect "Test now" 15 "battery saver recipe opens"
 tap_text "Save"; sleep 4
 adb shell settings put global low_power 1; sleep 10
@@ -287,8 +308,10 @@ shot e2e-restore-rule
 tap_text "Test now"; sleep 3
 during=$(ringer_mode); echo "ringer during: $during"
 if [ "$during" = "VIBRATE" ]; then pass "the rule set the ringer to vibrate"; else fail "the rule set the ringer to vibrate (got $during)"; fi
-adb shell am force-stop $PKG; sleep 1
-adb shell input keyevent KEYCODE_HOME
+# Leave the app and let Android close it, as it does with apps in the background. (A force-stop
+# would also cancel the app's alarms, which a normal close never does.)
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell am kill $PKG; sleep 1
 for i in $(seq 1 30); do [ "$(ringer_mode)" = "NORMAL" ] && break; sleep 5; done
 after=$(ringer_mode); echo "ringer after: $after"
 if [ "$after" = "NORMAL" ]; then pass "the ringer went back to how it was, with the app closed"; else fail "the ringer went back to how it was (got $after)"; fi

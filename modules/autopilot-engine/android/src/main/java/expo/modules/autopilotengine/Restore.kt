@@ -61,6 +61,23 @@ object Restore {
     return JSONObject().put("at", at).put("ruleName", ruleName).put("items", items)
   }
 
+  /** The ringer mode and Do Not Disturb filter the actions set, as Android will report them. */
+  fun expectedFromActions(actions: JSONArray): Map<String, Int> {
+    val out = mutableMapOf<String, Int>()
+    for (i in 0 until actions.length()) {
+      val a = actions.optJSONObject(i) ?: continue
+      when (a.optString("type")) {
+        "ringer" -> when (a.optString("mode")) {
+          "silent" -> out["ringer"] = AudioManager.RINGER_MODE_SILENT
+          "vibrate" -> out["ringer"] = AudioManager.RINGER_MODE_VIBRATE
+          "normal" -> out["ringer"] = AudioManager.RINGER_MODE_NORMAL
+        }
+        "dnd" -> out["dnd"] = if (a.optBoolean("on")) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
+      }
+    }
+    return out
+  }
+
   /** Same value, comparing nested brightness objects by content. */
   private fun same(a: Any?, b: Any?): Boolean = when {
     a is JSONObject && b is JSONObject -> a.optInt("mode") == b.optInt("mode") && a.optInt("value") == b.optInt("value")

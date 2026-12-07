@@ -298,13 +298,16 @@ object Engine {
     val readable = kinds.filter { it != "flashlight" }
     val before = Restore.read(context, readable)
     val results = Actions.runAll(context, rule.actions)
+    // Android applies ringer and Do Not Disturb changes a moment later, so take what the rule set
+    // from the actions themselves; volumes and screen settings are read back.
     val after = Restore.read(context, readable)
+    Restore.expectedFromActions(rule.actions).forEach { (k, v) -> if (after.has(k)) after.put(k, v) }
     val flash = (0 until rule.actions.length()).mapNotNull { rule.actions.optJSONObject(it) }.lastOrNull { it.optString("type") == "flashlight" }?.optBoolean("on")
     val key = RESTORE_PREFIX + rule.id
     val prefs = prefs(context)
     val previous = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     val at = System.currentTimeMillis() + rule.restoreAfterMinutes * 60_000L
-    prefs.edit().putString(key, Restore.plan(previous, before, after, flash, rule.name, at).toString()).apply()
+    prefs.edit().putString(key, Restore.plan(previous, before, after, flash, rule.name.ifBlank { "Unnamed rule" }, at).toString()).apply()
     scheduleNextAlarm(context)
     return results
   }
@@ -334,7 +337,7 @@ object Engine {
   }
 
   private fun log(context: Context, rule: Rule, cause: String, results: List<Pair<String, String?>>, skipped: String?) =
-    logEntry(context, rule.id, rule.name, cause, results, skipped)
+    logEntry(context, rule.id, rule.name.ifBlank { "Unnamed rule" }, cause, results, skipped)
 
   @Synchronized
   private fun logEntry(context: Context, ruleId: String, ruleName: String, cause: String, results: List<Pair<String, String?>>, skipped: String?) {
