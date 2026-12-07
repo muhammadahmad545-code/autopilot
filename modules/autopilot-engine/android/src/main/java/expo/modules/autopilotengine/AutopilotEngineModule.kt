@@ -159,6 +159,45 @@ class AutopilotEngineModule : Module() {
       }
     }
 
+    /**
+     * The phone's position for prayer times: the freshest last-known fix, or one new fix (up to
+     * 20 seconds). Resolves to null when location is off or not allowed.
+     */
+    AsyncFunction("currentLocation") { promise: Promise ->
+      val lm = context.getSystemService(android.location.LocationManager::class.java)
+      val fine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+      val coarse = context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+      if (lm == null || (!fine && !coarse)) return@AsyncFunction promise.resolve(null)
+      fun out(l: android.location.Location) = mapOf("lat" to l.latitude, "lng" to l.longitude)
+      val providers = lm.getProviders(true)
+      @Suppress("MissingPermission")
+      val last = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
+      if (last != null && System.currentTimeMillis() - last.time < 6 * 60 * 60 * 1000L) return@AsyncFunction promise.resolve(out(last))
+      val provider = listOf(android.location.LocationManager.NETWORK_PROVIDER, android.location.LocationManager.GPS_PROVIDER).firstOrNull { it in providers }
+      if (provider == null) return@AsyncFunction promise.resolve(last?.let { out(it) })
+      val done = java.util.concurrent.atomic.AtomicBoolean(false)
+      val handler = android.os.Handler(android.os.Looper.getMainLooper())
+      val timeout = Runnable { if (done.compareAndSet(false, true)) promise.resolve(last?.let { out(it) }) }
+      handler.postDelayed(timeout, 20_000)
+      val deliver: (android.location.Location?) -> Unit = { location ->
+        if (done.compareAndSet(false, true)) {
+          handler.removeCallbacks(timeout)
+          promise.resolve((location ?: last)?.let { out(it) })
+        }
+      }
+      try {
+        if (Build.VERSION.SDK_INT >= 30) {
+          @Suppress("MissingPermission")
+          lm.getCurrentLocation(provider, null, context.mainExecutor) { deliver(it) }
+        } else {
+          @Suppress("MissingPermission", "DEPRECATION")
+          lm.requestSingleUpdate(provider, { deliver(it) }, android.os.Looper.getMainLooper())
+        }
+      } catch (e: Exception) {
+        deliver(null)
+      }
+    }
+
     /** Long-press shortcuts on the launcher icon: New rule and Recipes. */
     Function("installShortcuts") {
       if (Build.VERSION.SDK_INT < 25) return@Function false

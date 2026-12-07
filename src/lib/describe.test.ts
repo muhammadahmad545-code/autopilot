@@ -52,3 +52,54 @@ test('battery saver trigger and speak action describe and validate', () => {
   assert.deepEqual(requiredPermissions(r), ['batteryUnrestricted']);
   assert.equal(validate(rule({ actions: [{ type: 'speak', text: '  ' }] }))[0].field, 'actions');
 });
+
+import { canRestore, duration } from './describe';
+import { upcomingPrayerTimes } from './prayer';
+import { readBackup, makeBackup } from './transfer';
+
+const base = { id: 'r1', name: 'Maghrib', enabled: true, createdAt: 1 };
+
+test('any battery level from 1 to 100 is accepted', () => {
+  for (const level of [1, 7, 83, 99, 100]) {
+    assert.deepEqual(validate({ ...base, trigger: { type: 'battery', direction: 'below', level }, actions: [{ type: 'dnd', on: true }] }), [], `level ${level}`);
+  }
+  assert.ok(validate({ ...base, trigger: { type: 'battery', direction: 'below', level: 0 }, actions: [{ type: 'dnd', on: true }] }).length > 0);
+  assert.ok(validate({ ...base, trigger: { type: 'battery', direction: 'below', level: 82.5 }, actions: [{ type: 'dnd', on: true }] }).length > 0);
+  assert.equal(describeTrigger({ type: 'battery', direction: 'below', level: 83 }), 'When battery drops below 83%');
+});
+
+test('prayer offsets and put-back windows read naturally', () => {
+  const rule = { ...base, trigger: { type: 'prayer' as const, prayer: 'maghrib' as const, offsetMinutes: -5 }, actions: [{ type: 'ringer' as const, mode: 'silent' as const }], restoreAfterMinutes: 30 };
+  assert.equal(summarize(rule), '5 min before Maghrib → Silent for 30 min, then back to how it was');
+  assert.equal(describeTrigger({ type: 'prayer', prayer: 'all', offsetMinutes: 0 }), 'At every prayer');
+  assert.equal(describeTrigger({ type: 'prayer', prayer: 'isha', offsetMinutes: 90 }), '1 h 30 min after Isha');
+  assert.equal(duration(60), '1 h');
+  assert.equal(duration(45), '45 min');
+  assert.deepEqual(validate(rule), []);
+});
+
+test('put back needs an action that can be undone and a sensible time', () => {
+  const notifyOnly = { ...base, trigger: { type: 'unlock' as const }, actions: [{ type: 'notify' as const, title: 'Hi', body: '' }], restoreAfterMinutes: 10 };
+  assert.equal(canRestore(notifyOnly.actions), false);
+  assert.match(validate(notifyOnly)[0].message, /works with ringer/);
+  const tooLong = { ...base, trigger: { type: 'unlock' as const }, actions: [{ type: 'dnd' as const, on: true }], restoreAfterMinutes: 13 * 60 };
+  assert.match(validate(tooLong)[0].message, /1 minute to 12 hours/);
+  assert.equal(summarize({ ...notifyOnly, restoreAfterMinutes: undefined }).includes('back to how it was'), false);
+});
+
+test('every prayer means the five daily prayers, merged in time order', () => {
+  const lahore = { lat: 31.5204, lng: 74.3587 };
+  const from = new Date(2026, 11, 7, 0, 0);
+  const all = upcomingPrayerTimes('all', -5, lahore, 'karachi', 'hanafi', from, 2);
+  assert.equal(all.length, 10, 'five a day, sunrise excluded');
+  assert.deepEqual([...all].sort((a, b) => a - b), all);
+  const maghrib = upcomingPrayerTimes('maghrib', -5, lahore, 'karachi', 'hanafi', from, 2);
+  for (const t of maghrib) assert.ok(all.includes(t));
+});
+
+test('the put-back time survives a backup and restore', () => {
+  const rule = { ...base, trigger: { type: 'prayer' as const, prayer: 'all' as const, offsetMinutes: -5 }, actions: [{ type: 'ringer' as const, mode: 'silent' as const }], restoreAfterMinutes: 30 };
+  const back = readBackup(makeBackup([rule], { location: { name: 'Lahore', lat: 31.5, lng: 74.3 }, method: 'karachi', school: 'hanafi' }, '1.7.0'));
+  assert.equal(back.rules[0].restoreAfterMinutes, 30);
+  assert.equal(back.rules[0].trigger.type === 'prayer' && back.rules[0].trigger.prayer, 'all');
+});

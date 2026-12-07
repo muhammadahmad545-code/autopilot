@@ -8,6 +8,15 @@
 
 Pick the file ending in **`-arm64-v8a.apk`**: that is the right one for almost every phone from the last several years. `-armeabi-v7a.apk` is for older 32-bit phones and `-x86_64.apk` for emulators and Chromebooks. Installed apps update themselves to the matching file.
 
+## What's new in 1.7
+
+- **Any battery level:** "when the battery drops below 83%" now works: pick any level from 1 to 100%. Tap − or +, hold to go faster, or tap the number and type it. Quick picks (10, 15, 20, 30, 50, 80, 85, 90%) are one tap away. Volumes, brightness, times (any minute, not only every 5) and prayer offsets also take any value.
+- **Put things back afterwards:** one rule can now silence the phone 5 minutes before Maghrib and put it back 30 minutes later. Turn on *Put things back afterwards* and choose when (1 minute to 12 hours). Autopilot remembers the ringer, Do Not Disturb, volumes, brightness, rotation and flashlight from just before the rule ran and restores them on time, even if the app is closed or the phone restarts. If you change one of them yourself in the meantime, your change is kept. The rule reads "5 min before Maghrib → Silent for 30 min, then back to how it was".
+- **Every prayer in one rule:** choose *Every prayer* for Fajr, Dhuhr, Asr, Maghrib and Isha together. New recipe: *Silent for every prayer*. *Silent for Maghrib* and *Silent for Jumu'ah* now put the ringer back by themselves.
+- **Prayer times for where you are:** Settings → *Use this phone's location*, instead of typing coordinates.
+- **Safer editing:** leaving a rule with unsaved changes asks first; a setting such as Ringer mode can be added only once per rule; the battery trigger explains when it runs if the battery is already past the level.
+- Pausing "until 7:00" at night now means this morning, not tomorrow.
+
 ## What's new in 1.6
 
 - **Backup to a file for a new phone:** Settings → *Back up to a file* saves every rule (with its on/off state) and your prayer-time settings through Android's "Save to" screen. On the new phone, *Restore from a backup* brings them back. Rules already on the phone are kept, so restoring twice adds nothing; every rule in the file is checked before it is used. Sharing rules as text with someone else still works (*Share rules* / *Import*); those rules start turned off for review.

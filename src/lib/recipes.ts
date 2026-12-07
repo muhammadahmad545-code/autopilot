@@ -11,14 +11,14 @@ export const RECIPES: Recipe[] = [
   {
     id: 'prayer-silent',
     title: 'Silent for Maghrib',
-    blurb: 'Silence the phone 5 minutes before Maghrib and turn the ringer back on 25 minutes later.',
-    rule: { name: 'Silent for Maghrib', trigger: { type: 'prayer', prayer: 'maghrib', offsetMinutes: -5 }, actions: [{ type: 'ringer', mode: 'silent' }] },
+    blurb: 'Silent 5 minutes before Maghrib, then back to how it was 30 minutes later. One rule does both.',
+    rule: { name: 'Silent for Maghrib', trigger: { type: 'prayer', prayer: 'maghrib', offsetMinutes: -5 }, actions: [{ type: 'ringer', mode: 'silent' }], restoreAfterMinutes: 30 },
   },
   {
-    id: 'prayer-ring',
-    title: 'Ringer back after Maghrib',
-    blurb: 'Pairs with the recipe above.',
-    rule: { name: 'Ringer back after Maghrib', trigger: { type: 'prayer', prayer: 'maghrib', offsetMinutes: 25 }, actions: [{ type: 'ringer', mode: 'normal' }] },
+    id: 'prayer-all-silent',
+    title: 'Silent for every prayer',
+    blurb: 'Silent 5 minutes before Fajr, Dhuhr, Asr, Maghrib and Isha, back to normal 30 minutes later.',
+    rule: { name: 'Silent for every prayer', trigger: { type: 'prayer', prayer: 'all', offsetMinutes: -5 }, actions: [{ type: 'ringer', mode: 'silent' }], restoreAfterMinutes: 30 },
   },
   {
     id: 'bedtime',
@@ -51,7 +51,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'night-charge',
     title: 'Charging at night',
-    blurb: 'Plugging in between 22:00 and 06:00 turns on Do Not Disturb.',
+    blurb: 'Plugging in between 22:00 and 06:00 turns on Do Not Disturb. Turn it off in the morning with the Good morning recipe.',
     rule: {
       name: 'Charging at night',
       trigger: { type: 'charging', state: 'connected' },
@@ -92,8 +92,8 @@ export const RECIPES: Recipe[] = [
   {
     id: 'jumma',
     title: 'Silent for Jumu’ah',
-    blurb: 'Silent at 13:15 on Fridays; pair it with a rule that turns the ringer back on.',
-    rule: { name: 'Silent for Jumu’ah', trigger: { type: 'time', hour: 13, minute: 15, days: [5] }, actions: [{ type: 'ringer', mode: 'silent' }] },
+    blurb: 'Silent at 13:15 on Fridays, back to how it was an hour later.',
+    rule: { name: 'Silent for Jumu’ah', trigger: { type: 'time', hour: 13, minute: 15, days: [5] }, actions: [{ type: 'ringer', mode: 'silent' }], restoreAfterMinutes: 60 },
   },
   {
     id: 'saver-dim',

@@ -1,20 +1,20 @@
 import { Button, Card, Chip, Header, IconButton, ListItem, Pressable, Screen, SectionTitle, SegmentedControl, Text, TextField, Toggle, toMessage, useTheme, useToast } from '@basalt/core';
 import * as Crypto from 'expo-crypto';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import CircleAlert from 'lucide-react-native/icons/circle-exclamation-point';
 import Copy from 'lucide-react-native/icons/copy';
 import FlaskConical from 'lucide-react-native/icons/flask-conical';
 import Plus from 'lucide-react-native/icons/plus';
 import Trash2 from 'lucide-react-native/icons/trash';
 import X from 'lucide-react-native/icons/x';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { DayPicker } from '../../components/DayPicker';
 import { ACTION_ICONS, TRIGGER_ICONS } from '../../components/icons';
 import { Stepper, TimeField } from '../../components/Stepper';
-import { ACTION_LABELS, TRIGGER_LABELS, describeAction, describeTrigger, requiredPermissions, validate } from '../../lib/describe';
+import { ACTION_LABELS, MAX_RESTORE_MINUTES, RESTORABLE, TRIGGER_LABELS, canRestore, describeAction, describeTrigger, duration, requiredPermissions, validate } from '../../lib/describe';
 import { Engine, saveRules, toNative } from '../../lib/engine';
-import { PRAYERS, PRAYER_LABELS } from '../../lib/prayer';
+import { FIVE_PRAYERS, PRAYER_LABELS } from '../../lib/prayer';
 import { RECIPES } from '../../lib/recipes';
 import { rulesSetting } from '../../lib/settings';
 import type { Action, ActionType, Rule, Trigger, TriggerType } from '../../lib/types';
@@ -70,6 +70,23 @@ export default function RuleEditor() {
   const [draft, setDraft] = useState<Rule>(() => (existing ? structuredClone(existing) : blankRule(params.recipe)));
   const [showErrors, setShowErrors] = useState(false);
   const [permissions] = usePermissions();
+  const initial = useRef(JSON.stringify(draft));
+  const dirty = JSON.stringify(draft) !== initial.current;
+
+  // Going back with unsaved changes asks first, so a half-made rule is never lost by accident.
+  const allowLeave = usePreventRemove(dirty, ({ repeat }) => {
+    Alert.alert('Discard changes?', 'This rule has changes that are not saved yet.', [
+      { text: 'Keep editing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          allowLeave();
+          repeat();
+        },
+      },
+    ]);
+  });
 
   const errors = useMemo(() => validate(draft), [draft]);
   const errorFor = (field: string) => (showErrors ? errors.find((e) => e.field === field)?.message : undefined);
@@ -91,6 +108,7 @@ export default function RuleEditor() {
     const error = saveRules(next);
     if (error) return toast(error, 'danger');
     toast(existing ? 'Rule updated' : 'Rule created', 'success');
+    allowLeave();
     router.back();
   };
 
@@ -99,7 +117,8 @@ export default function RuleEditor() {
     try {
       const results = Engine.runNow(JSON.stringify(toNative(draft)));
       const failed = results.filter((r) => r.error);
-      if (failed.length === 0) toast('All actions ran', 'success');
+      const back = draft.restoreAfterMinutes && canRestore(draft.actions) ? ` Everything goes back in ${duration(draft.restoreAfterMinutes)}.` : '';
+      if (failed.length === 0) toast(`All actions ran.${back}`, 'success');
       else toast(`${failed.length} action${failed.length === 1 ? '' : 's'} failed: ${failed[0].error}`, 'danger');
     } catch (error) {
       toast(toMessage(error, 'The test could not run.'), 'danger');
@@ -111,6 +130,7 @@ export default function RuleEditor() {
     const error = saveRules([...rules, copy]);
     if (error) return toast(error, 'danger');
     toast('Copy saved, turned off. Adjust it and turn it on.', 'success');
+    allowLeave();
     router.replace({ pathname: '/rule/[id]', params: { id: copy.id } });
   };
 
@@ -123,6 +143,7 @@ export default function RuleEditor() {
         onPress: () => {
           const error = saveRules(rules.filter((r) => r.id !== draft.id));
           if (error) return toast(error, 'danger');
+          allowLeave();
           router.back();
         },
       },
@@ -130,6 +151,7 @@ export default function RuleEditor() {
   };
 
   const t = draft.trigger;
+  const restorable = canRestore(draft.actions);
 
   return (
     <Screen
@@ -184,26 +206,40 @@ export default function RuleEditor() {
         {t.type === 'prayer' ? (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-              {PRAYERS.map((p) => (
+              <Chip label="Every prayer" selected={t.prayer === 'all'} onPress={() => setTrigger({ ...t, prayer: 'all' })} />
+              {[...FIVE_PRAYERS.slice(0, 1), 'sunrise' as const, ...FIVE_PRAYERS.slice(1)].map((p) => (
                 <Chip key={p} label={PRAYER_LABELS[p]} selected={t.prayer === p} onPress={() => setTrigger({ ...t, prayer: p })} />
               ))}
             </View>
-            <View style={{ gap: spacing.xs }}>
+            <View style={{ gap: spacing.sm }}>
               <Text variant="label" color="textMuted">
-                Offset
+                When
               </Text>
-              <Stepper
-                label="Offset in minutes"
-                value={t.offsetMinutes}
-                min={-120}
-                max={120}
-                step={5}
-                format={(v) => (v === 0 ? 'On time' : `${Math.abs(v)} min ${v < 0 ? 'before' : 'after'}`)}
-                onChange={(offsetMinutes) => setTrigger({ ...t, offsetMinutes })}
+              <SegmentedControl
+                options={[
+                  { value: 'before', label: 'Before' },
+                  { value: 'at', label: 'At the time' },
+                  { value: 'after', label: 'After' },
+                ]}
+                value={t.offsetMinutes < 0 ? 'before' : t.offsetMinutes > 0 ? 'after' : 'at'}
+                onChange={(v) => {
+                  const amount = Math.abs(t.offsetMinutes) || 5;
+                  setTrigger({ ...t, offsetMinutes: v === 'at' ? 0 : v === 'before' ? -amount : amount });
+                }}
               />
+              {t.offsetMinutes !== 0 ? (
+                <Stepper
+                  label="Minutes"
+                  value={Math.abs(t.offsetMinutes)}
+                  min={1}
+                  max={120}
+                  format={(v) => `${v} min ${t.offsetMinutes < 0 ? 'before' : 'after'}`}
+                  onChange={(v) => setTrigger({ ...t, offsetMinutes: t.offsetMinutes < 0 ? -v : v })}
+                />
+              ) : null}
             </View>
             <Text variant="caption" color="textMuted">
-              Times are calculated on the phone for the location in Settings.
+              {t.prayer === 'all' ? 'Runs at Fajr, Dhuhr, Asr, Maghrib and Isha every day. ' : ''}Times are calculated on the phone for the location in Settings. Tap a number to type it.
             </Text>
           </>
         ) : null}
@@ -224,12 +260,23 @@ export default function RuleEditor() {
             <SegmentedControl
               options={[
                 { value: 'below', label: 'Drops below' },
-                { value: 'above', label: 'Reaches' },
+                { value: 'above', label: 'Rises to' },
               ]}
               value={t.direction}
               onChange={(direction) => setTrigger({ ...t, direction })}
             />
-            <Stepper label="Battery level" value={t.level} min={5} max={100} step={5} format={(v) => `${v}%`} onChange={(level) => setTrigger({ ...t, level })} />
+            <Stepper label="Battery level" value={t.level} min={1} max={t.direction === 'below' ? 100 : 99} format={(v) => `${v}%`} onChange={(level) => setTrigger({ ...t, level })} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+              {[10, 15, 20, 30, 50, 80, 85, 90].map((v) => (
+                <Chip key={v} label={`${v}%`} selected={t.level === v} onPress={() => setTrigger({ ...t, level: v })} />
+              ))}
+            </View>
+            <Text variant="caption" color="textMuted">
+              Any level from 1 to {t.direction === 'below' ? 100 : 99}%: use − and +, hold to go faster, or tap the number to type it.{' '}
+              {t.direction === 'below'
+                ? 'Runs once each time the battery falls below this level. If it is already below when you save, it runs the next time it drops below.'
+                : 'Runs once each time the battery climbs to this level. If it is already above when you save, it runs the next time it gets there.'}
+            </Text>
           </>
         ) : null}
 
@@ -361,7 +408,7 @@ export default function RuleEditor() {
             />
           ) : null}
           {action.type === 'mediaVolume' || action.type === 'ringVolume' || action.type === 'brightness' ? (
-            <Stepper label={ACTION_LABELS[action.type]} value={action.percent} min={action.type === 'brightness' ? 5 : 0} max={100} step={5} format={(v) => `${v}%`} onChange={(percent) => setAction(index, { ...action, percent })} />
+            <Stepper label={ACTION_LABELS[action.type]} value={action.percent} min={action.type === 'brightness' ? 1 : 0} max={100} format={(v) => `${v}%`} onChange={(percent) => setAction(index, { ...action, percent })} />
           ) : null}
           {action.type === 'vibrate' ? (
             <SegmentedControl
@@ -410,10 +457,58 @@ export default function RuleEditor() {
         </Text>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-        {(Object.keys(ACTION_LABELS) as ActionType[]).map((type) => (
-          <Chip key={type} label={ACTION_LABELS[type]} icon={Plus} onPress={() => update({ actions: [...draft.actions, structuredClone(DEFAULT_ACTIONS[type])] })} />
-        ))}
+        {(Object.keys(ACTION_LABELS) as ActionType[])
+          // A setting can only be set once per rule; reminders, vibration and speech can repeat.
+          .filter((type) => !(RESTORABLE.has(type) && draft.actions.some((a) => a.type === type)))
+          .map((type) => (
+            <Chip key={type} label={ACTION_LABELS[type]} icon={Plus} onPress={() => update({ actions: [...draft.actions, structuredClone(DEFAULT_ACTIONS[type])] })} />
+          ))}
       </View>
+
+      <SectionTitle title="Afterwards (optional)" />
+      <Card style={{ gap: spacing.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="bodyStrong">Put things back afterwards</Text>
+            <Text variant="caption" color="textMuted">
+              {restorable
+                ? 'After the time below, the ringer, Do Not Disturb, volumes, brightness, rotation and flashlight go back to how they were just before this rule ran.'
+                : 'Add a ringer, Do Not Disturb, volume, brightness, rotation or flashlight action to use this.'}
+            </Text>
+          </View>
+          <Toggle
+            value={!!draft.restoreAfterMinutes}
+            disabled={!restorable}
+            accessibilityLabel="Put things back afterwards"
+            onChange={(on) => update({ restoreAfterMinutes: on ? 30 : undefined })}
+          />
+        </View>
+        {draft.restoreAfterMinutes ? (
+          <>
+            <Stepper
+              label="Put back after"
+              value={draft.restoreAfterMinutes}
+              min={1}
+              max={MAX_RESTORE_MINUTES}
+              format={(v) => `after ${duration(v)}`}
+              onChange={(restoreAfterMinutes) => update({ restoreAfterMinutes })}
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+              {[15, 30, 45, 60, 90, 120].map((v) => (
+                <Chip key={v} label={duration(v)} selected={draft.restoreAfterMinutes === v} onPress={() => update({ restoreAfterMinutes: v })} />
+              ))}
+            </View>
+            <Text variant="caption" color="textMuted">
+              Works even if Autopilot is closed or the phone restarts. If you change one of these yourself in the meantime, your change is kept and only the rest goes back.
+            </Text>
+          </>
+        ) : null}
+        {errorFor('restore') ? (
+          <Text variant="caption" color="danger">
+            {errorFor('restore')}
+          </Text>
+        ) : null}
+      </Card>
     </Screen>
   );
 }

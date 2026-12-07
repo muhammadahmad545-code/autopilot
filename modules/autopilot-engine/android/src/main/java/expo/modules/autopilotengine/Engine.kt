@@ -116,9 +116,15 @@ object Engine {
     alarms.cancel(pending)
     val now = System.currentTimeMillis()
     val resumeAt = pausedUntil(context)
-    if (prefs(context).getBoolean(KEY_PAUSED, false)) return
-    // While paused for a while, the only alarm is the one that ends the pause.
-    val next = if (resumeAt > 0) resumeAt else rules(context).filter { it.enabled }.mapNotNull { it.nextFireAt(now) }.minOrNull() ?: return
+    // Putting things back is still due while paused: the phone must not stay silent because of a pause.
+    val restoreAt = pendingRestores(context).values.minOfOrNull { it.optLong("at") }
+    val ruleAt = when {
+      prefs(context).getBoolean(KEY_PAUSED, false) -> null
+      // While paused for a while, the only rule alarm is the one that ends the pause.
+      resumeAt > 0 -> resumeAt
+      else -> rules(context).filter { it.enabled }.mapNotNull { it.nextFireAt(now) }.minOrNull()
+    }
+    val next = listOfNotNull(ruleAt, restoreAt).minOrNull() ?: return
     if (exactAlarmsAllowed(context)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
     else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
   }
@@ -132,6 +138,7 @@ object Engine {
    */
   @Synchronized
   fun onAlarm(context: Context) {
+    runDueRestores(context)
     val now = System.currentTimeMillis()
     val prefs = prefs(context)
     val lastCheck = prefs.getLong(KEY_LAST_CHECK, now - 60_000)
@@ -164,9 +171,16 @@ object Engine {
 
   private fun clockText(at: Long) = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
 
-  private fun describeClock(rule: Rule): String =
-    if (rule.triggerType == "prayer") "Prayer time: ${rule.trigger.optString("prayer").replaceFirstChar { it.uppercase() }}"
-    else "Scheduled time %02d:%02d".format(rule.trigger.optInt("hour"), rule.trigger.optInt("minute"))
+  private fun describeClock(rule: Rule): String {
+    if (rule.triggerType != "prayer") return "Scheduled time %02d:%02d".format(rule.trigger.optInt("hour"), rule.trigger.optInt("minute"))
+    val prayer = rule.trigger.optString("prayer").let { if (it == "all") "prayer" else it.replaceFirstChar { c -> c.uppercase() } }
+    val offset = rule.trigger.optInt("offsetMinutes", 0)
+    return when {
+      offset < 0 -> "${-offset} min before $prayer"
+      offset > 0 -> "$offset min after $prayer"
+      else -> "Prayer time: $prayer"
+    }
+  }
 
   /** After a clock correction, forget "already ran" marks that lie in the future. */
   fun onClockChanged(context: Context) {
@@ -261,23 +275,73 @@ object Engine {
       log(context, rule, cause, emptyList(), skipped = "Outside this rule’s days or hours")
       return
     }
-    log(context, rule, cause, Actions.runAll(context, rule.actions), skipped = null)
+    log(context, rule, cause, runWithRestore(context, rule), skipped = null)
   }
 
   /** Run a rule's actions immediately, from the app's "Test" button. */
   fun runNow(context: Context, ruleJson: String): List<Pair<String, String?>> {
     val rule = Rule.parseAll("[$ruleJson]").firstOrNull() ?: return emptyList()
-    val results = Actions.runAll(context, rule.actions)
+    val results = runWithRestore(context, rule)
     log(context, rule, "Manual test", results, skipped = null)
     return results
   }
 
+  // ---- putting things back ----------------------------------------------------------------------
+
+  private const val RESTORE_PREFIX = "restore:"
+
+  /** Runs the actions; for rules with "put things back", remembers how things were and when to restore. */
   @Synchronized
-  private fun log(context: Context, rule: Rule, cause: String, results: List<Pair<String, String?>>, skipped: String?) {
+  private fun runWithRestore(context: Context, rule: Rule): List<Pair<String, String?>> {
+    val kinds = if (rule.restoreAfterMinutes > 0) Restore.kindsIn(rule.actions) else emptyList()
+    if (kinds.isEmpty()) return Actions.runAll(context, rule.actions)
+    val readable = kinds.filter { it != "flashlight" }
+    val before = Restore.read(context, readable)
+    val results = Actions.runAll(context, rule.actions)
+    val after = Restore.read(context, readable)
+    val flash = (0 until rule.actions.length()).mapNotNull { rule.actions.optJSONObject(it) }.lastOrNull { it.optString("type") == "flashlight" }?.optBoolean("on")
+    val key = RESTORE_PREFIX + rule.id
+    val prefs = prefs(context)
+    val previous = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val at = System.currentTimeMillis() + rule.restoreAfterMinutes * 60_000L
+    prefs.edit().putString(key, Restore.plan(previous, before, after, flash, rule.name, at).toString()).apply()
+    scheduleNextAlarm(context)
+    return results
+  }
+
+  fun pendingRestores(context: Context): Map<String, JSONObject> =
+    prefs(context).all.mapNotNull { (k, v) ->
+      if (!k.startsWith(RESTORE_PREFIX) || v !is String) null
+      else runCatching { k.removePrefix(RESTORE_PREFIX) to JSONObject(v) }.getOrNull()
+    }.toMap()
+
+  /** Puts back every rule's settings whose time has come (late alarms and restarts included). */
+  @Synchronized
+  fun runDueRestores(context: Context) {
+    val now = System.currentTimeMillis()
+    for ((ruleId, pending) in pendingRestores(context)) {
+      if (pending.optLong("at") > now + EARLY_MS) continue
+      prefs(context).edit().remove(RESTORE_PREFIX + ruleId).apply()
+      val (results, kept) = Restore.apply(context, pending)
+      val late = now - pending.optLong("at")
+      val cause = buildString {
+        append("Back to how it was")
+        if (late > 90_000) append(" (${late / 60_000} min late)")
+        if (kept.isNotEmpty()) append(" · kept your own change to ${kept.joinToString { Restore.label(it) }}")
+      }
+      logEntry(context, ruleId, pending.optString("ruleName", "Rule"), cause, results, skipped = null)
+    }
+  }
+
+  private fun log(context: Context, rule: Rule, cause: String, results: List<Pair<String, String?>>, skipped: String?) =
+    logEntry(context, rule.id, rule.name, cause, results, skipped)
+
+  @Synchronized
+  private fun logEntry(context: Context, ruleId: String, ruleName: String, cause: String, results: List<Pair<String, String?>>, skipped: String?) {
     val entry = JSONObject()
       .put("at", System.currentTimeMillis())
-      .put("ruleId", rule.id)
-      .put("ruleName", rule.name)
+      .put("ruleId", ruleId)
+      .put("ruleName", ruleName)
       .put("cause", cause)
       .put("skipped", skipped ?: JSONObject.NULL)
       .put("results", JSONArray().apply {

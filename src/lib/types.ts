@@ -3,7 +3,8 @@ export type OnOff = 'connected' | 'disconnected';
 
 export type Trigger =
   | { type: 'time'; hour: number; minute: number; days: number[] }
-  | { type: 'prayer'; prayer: PrayerName; offsetMinutes: number }
+  /** prayer 'all' = each of the five daily prayers (sunrise is not a prayer). */
+  | { type: 'prayer'; prayer: PrayerName | 'all'; offsetMinutes: number }
   | { type: 'charging'; state: OnOff }
   | { type: 'battery'; direction: 'below' | 'above'; level: number }
   | { type: 'headphones'; state: OnOff }
@@ -42,6 +43,11 @@ export interface Rule {
   conditions?: Conditions;
   actions: Action[];
   createdAt: number;
+  /**
+   * Minutes after the rule runs to put back what its actions changed (ringer, Do Not Disturb,
+   * volumes, brightness, rotation, flashlight). Missing or 0 = leave things as the rule set them.
+   */
+  restoreAfterMinutes?: number;
 }
 
 export interface LogEntry {

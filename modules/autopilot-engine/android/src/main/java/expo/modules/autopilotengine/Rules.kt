@@ -11,7 +11,9 @@ data class Rule(
   val enabled: Boolean,
   val trigger: JSONObject,
   val conditions: JSONObject?,
-  val actions: JSONArray
+  val actions: JSONArray,
+  /** Minutes after a run to put back what the actions changed; 0 = never. */
+  val restoreAfterMinutes: Int = 0
 ) {
   val triggerType: String get() = trigger.optString("type")
   val isClock: Boolean get() = triggerType == "time" || triggerType == "prayer"
@@ -108,7 +110,8 @@ data class Rule(
           enabled = o.optBoolean("enabled", true),
           trigger = trigger,
           conditions = o.optJSONObject("conditions"),
-          actions = o.optJSONArray("actions") ?: JSONArray()
+          actions = o.optJSONArray("actions") ?: JSONArray(),
+          restoreAfterMinutes = o.optInt("restoreAfterMinutes", 0).coerceIn(0, 12 * 60)
         ))
       }
       return out

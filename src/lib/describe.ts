@@ -1,6 +1,7 @@
 import { PRAYER_LABELS } from './prayer';
 import type { Action, ActionType, Conditions, Rule, Trigger, TriggerType } from './types';
 
+
 export const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function clock(totalMinutes: number): string {
@@ -46,10 +47,9 @@ export function describeTrigger(t: Trigger): string {
     case 'time':
       return `At ${clock(t.hour * 60 + t.minute)}, ${describeDays(t.days)}`;
     case 'prayer': {
-      const name = PRAYER_LABELS[t.prayer];
+      const name = t.prayer === 'all' ? 'every prayer' : PRAYER_LABELS[t.prayer];
       if (t.offsetMinutes === 0) return `At ${name}`;
-      const amount = Math.abs(t.offsetMinutes);
-      return `${amount} min ${t.offsetMinutes < 0 ? 'before' : 'after'} ${name}`;
+      return `${duration(Math.abs(t.offsetMinutes))} ${t.offsetMinutes < 0 ? 'before' : 'after'} ${name}`;
     }
     case 'charging':
       return t.state === 'connected' ? 'When the charger is plugged in' : 'When the charger is unplugged';
@@ -101,9 +101,27 @@ export function describeConditions(c: Conditions | undefined): string | null {
   return parts.length ? parts.join(', ') : null;
 }
 
+/** "45 min", "1 h", "1 h 30 min". */
+export function duration(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 === 0 ? `${h} h` : `${h} h ${m % 60} min`;
+}
+
+/** Actions whose effect can be put back afterwards. Reminders, vibration and speech cannot be undone. */
+export const RESTORABLE: ReadonlySet<ActionType> = new Set<ActionType>(['ringer', 'dnd', 'mediaVolume', 'ringVolume', 'brightness', 'flashlight', 'autoRotate']);
+
+export const MAX_RESTORE_MINUTES = 12 * 60;
+
+export function canRestore(actions: Action[]): boolean {
+  return actions.some((a) => RESTORABLE.has(a.type));
+}
+
 export function summarize(rule: Rule): string {
   const actions = rule.actions.map(describeAction).join(' · ');
-  return actions ? `${describeTrigger(rule.trigger)} → ${actions}` : describeTrigger(rule.trigger);
+  const back = rule.restoreAfterMinutes && canRestore(rule.actions) ? ` for ${duration(rule.restoreAfterMinutes)}, then back to how it was` : '';
+  return actions ? `${describeTrigger(rule.trigger)} → ${actions}${back}` : describeTrigger(rule.trigger);
 }
 
 export type PermissionNeed = 'notifications' | 'doNotDisturb' | 'writeSettings' | 'exactAlarms' | 'batteryUnrestricted' | 'location' | 'locationServices';
@@ -141,8 +159,14 @@ export function validate(rule: Rule): ValidationError[] {
   if (rule.actions.length === 0) errors.push({ field: 'actions', message: 'Add at least one action.' });
   const t = rule.trigger;
   if (t.type === 'time' && (t.hour < 0 || t.hour > 23 || t.minute < 0 || t.minute > 59)) errors.push({ field: 'trigger', message: 'Pick a valid time.' });
-  if (t.type === 'battery' && (t.level < 1 || t.level > 100)) errors.push({ field: 'trigger', message: 'Battery level must be 1–100%.' });
+  if (t.type === 'battery' && (!Number.isInteger(t.level) || t.level < 1 || t.level > 100)) errors.push({ field: 'trigger', message: 'Battery level must be 1–100%.' });
   if (t.type === 'prayer' && Math.abs(t.offsetMinutes) > 120) errors.push({ field: 'trigger', message: 'Keep the offset within two hours.' });
+  const back = rule.restoreAfterMinutes ?? 0;
+  if (back !== 0 && (!Number.isInteger(back) || back < 1 || back > MAX_RESTORE_MINUTES)) {
+    errors.push({ field: 'restore', message: 'Put things back after 1 minute to 12 hours.' });
+  } else if (back > 0 && !canRestore(rule.actions)) {
+    errors.push({ field: 'restore', message: '“Put things back” works with ringer, Do Not Disturb, volume, brightness, rotation and flashlight actions.' });
+  }
   if (rule.conditions?.window && rule.conditions.window.start === rule.conditions.window.end) {
     errors.push({ field: 'conditions', message: 'The time window starts and ends at the same time.' });
   }

@@ -9,13 +9,14 @@ import LayoutGrid from 'lucide-react-native/icons/layout-grid';
 import PanelTop from 'lucide-react-native/icons/panel-top';
 import SquareDashed from 'lucide-react-native/icons/layout-dashboard';
 import KeyRound from 'lucide-react-native/icons/key-round';
+import LocateFixed from 'lucide-react-native/icons/locate-fixed';
 import MapPin from 'lucide-react-native/icons/map-pin';
 import Share2 from 'lucide-react-native/icons/share-2';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Palette from 'lucide-react-native/icons/palette';
 import React, { useMemo, useState } from 'react';
-import { Alert, Share, View } from 'react-native';
+import { Alert, PermissionsAndroid, Share, View } from 'react-native';
 import * as Application from 'expo-application';
 import { prayerHorizon, saveRules, syncEngine } from '../../lib/engine';
 import { backupFileName, exportRules, importRules, makeBackup, mergeRules, readBackup } from '../../lib/transfer';
@@ -124,6 +125,30 @@ export default function Settings() {
     }
   };
 
+  const [locating, setLocating] = useState(false);
+  /** Prayer times for exactly where the phone is, without typing coordinates. */
+  const locateMe = async () => {
+    setLocating(true);
+    try {
+      const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION, {
+        title: 'Use this phone’s location',
+        message: 'Autopilot uses your location once, on this phone, to calculate prayer times. It is not shared.',
+        buttonPositive: 'Continue',
+      });
+      if (granted !== PermissionsAndroid.RESULTS.GRANTED) return toast('Without location, pick a city or type coordinates instead.', 'danger');
+      const here = await Engine.currentLocation();
+      if (!here) return toast('Couldn’t find your location. Turn on Location in quick settings and try again.', 'danger');
+      setLat(here.lat.toFixed(4));
+      setLng(here.lng.toFixed(4));
+      apply(() => setLocation({ name: `My location (${here.lat.toFixed(2)}, ${here.lng.toFixed(2)})`, lat: here.lat, lng: here.lng }));
+      toast('Prayer times now follow this phone’s location.', 'success');
+    } catch (error) {
+      toast(toMessage(error, 'Couldn’t read your location.'), 'danger');
+    } finally {
+      setLocating(false);
+    }
+  };
+
   const saveCoordinates = () => {
     if (!lat.trim() || !lng.trim()) return toast('Enter both latitude and longitude.', 'danger');
     const la = Number(lat);
@@ -145,6 +170,10 @@ export default function Settings() {
           <MapPin size={18} />
           <Text variant="bodyStrong">{location.name}</Text>
         </View>
+        <Button label="Use this phone’s location" icon={LocateFixed} variant="secondary" loading={locating} onPress={() => void locateMe()} />
+        <Text variant="caption" color="textMuted">
+          Or pick a city, or type coordinates below.
+        </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           {CITIES.map((city) => (
             <Chip

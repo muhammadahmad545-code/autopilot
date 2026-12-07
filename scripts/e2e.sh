@@ -38,6 +38,9 @@ tap_text "Show a reminder"; sleep 2
 tap_text "Save"; sleep 2
 expect "Give the rule a name" 8 "editor rejects an unnamed rule"
 adb shell input keyevent KEYCODE_BACK; sleep 2
+# Unsaved changes are never lost silently: leaving asks first.
+expect "Discard changes?" 8 "leaving an unsaved rule asks first"
+tap_text "Discard" || tap_text "DISCARD"; sleep 2
 
 # Battery saver trigger: save the recipe, switch battery saver on, check the log.
 adb shell dumpsys battery unplug >/dev/null 2>&1
@@ -226,6 +229,73 @@ tap_desc "Reset to default"; tap_text "Apply"; sleep 2
 scroll_top
 if is_selected_desc "Autopilot accent"; then pass "Reset to default returns to the app colour"; else fail "Reset to default returns to the app colour"; fi
 adb shell input keyevent KEYCODE_BACK; sleep 1
+
+# 1.7: any battery level (83%, not only steps of 5) and "put things back afterwards".
+# Android keeps the ringer mode in a global setting: 0 silent, 1 vibrate, 2 normal.
+ringer_mode() { case "$(adb shell settings get global mode_ringer | tr -d '\r')" in 0) echo SILENT;; 1) echo VIBRATE;; 2) echo NORMAL;; *) echo UNKNOWN;; esac; }
+# Hide the keyboard without pressing Back on the editor itself (that would ask to discard).
+kb_hide() { adb shell dumpsys input_method | grep -qE "mInputShown=true|isInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 1; }
+adb shell appops set $PKG SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1
+adb shell am force-stop $PKG; sleep 1
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+wait_contains "Rules" 20 >/dev/null
+tap_text "Rules"; sleep 2
+scroll_top
+tap_text "New rule"; sleep 4
+tap_desc "Name" || tap_text "e.g. Quiet at night"; sleep 1
+type_text "Battery 83"; sleep 1
+kb_hide
+tap_text "Battery level"; sleep 2
+tap_desc "Battery level: 20%. Tap to type a value"; sleep 2
+adb shell input keyevent KEYCODE_MOVE_END
+for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done
+type_text "83"; adb shell input keyevent KEYCODE_ENTER; sleep 2
+kb_hide
+expect "drops below 83%" 8 "battery level can be set to any value (83%)"
+shot e2e-battery-83
+tap_text "Vibrate"; sleep 1
+tap_text "Save"; sleep 3
+expect "Battery 83" 10 "the 83% rule is saved"
+adb shell dumpsys battery unplug >/dev/null 2>&1
+adb shell dumpsys battery set level 90; sleep 8
+adb shell dumpsys battery set level 82; sleep 10
+tap_text "Activity"; sleep 3
+scroll_top
+expect "Battery at 82%" 15 "the 83% rule runs when the battery drops to 82%"
+shot e2e-battery-83-ran
+adb shell dumpsys battery reset >/dev/null 2>&1
+
+# Put things back: a rule sets Vibrate and puts the ringer back after 1 minute, even with the app closed.
+adb shell cmd audio set-ringer-mode NORMAL >/dev/null 2>&1 || adb shell settings put global mode_ringer 2
+sleep 1
+before=$(ringer_mode); echo "ringer before: $before"
+tap_text "Rules"; sleep 2
+scroll_top
+tap_text "New rule"; sleep 4
+tap_text "Ringer mode"; sleep 2
+tap_desc "Put things back afterwards" || tap_text "Put things back afterwards"; sleep 2
+for i in 1 2 3 4 5 6; do has_text "after 30 min" && break; adb shell input swipe 160 450 160 250 300; sleep 1; done
+tap_desc "Put back after: after 30 min. Tap to type a value"; sleep 2
+adb shell input keyevent KEYCODE_MOVE_END
+for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done
+type_text "1"; adb shell input keyevent KEYCODE_ENTER; sleep 2
+kb_hide
+expect "after 1 min" 8 "put-back time can be set to 1 minute"
+shot e2e-restore-rule
+tap_text "Test now"; sleep 3
+during=$(ringer_mode); echo "ringer during: $during"
+if [ "$during" = "VIBRATE" ]; then pass "the rule set the ringer to vibrate"; else fail "the rule set the ringer to vibrate (got $during)"; fi
+adb shell am force-stop $PKG; sleep 1
+adb shell input keyevent KEYCODE_HOME
+for i in $(seq 1 30); do [ "$(ringer_mode)" = "NORMAL" ] && break; sleep 5; done
+after=$(ringer_mode); echo "ringer after: $after"
+if [ "$after" = "NORMAL" ]; then pass "the ringer went back to how it was, with the app closed"; else fail "the ringer went back to how it was (got $after)"; fi
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+tap_text "Activity"; sleep 3
+scroll_top
+expect "Back to how it was" 10 "the activity log shows the put-back"
+shot e2e-restore-log
+tap_text "Rules"; sleep 2
 
 # Updates: Settings shows "Check for updates" with the version and size and a Check button, and no
 # GitHub wording. Then a real update download (the latest release, via the test intent extra) keeps

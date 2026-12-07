@@ -36,6 +36,7 @@ function cleanRule(raw: unknown, override: { id?: string; enabled?: boolean } = 
     conditions: r.conditions && typeof r.conditions === 'object' ? r.conditions : undefined,
     actions,
     createdAt: typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : Date.now(),
+    ...(typeof r.restoreAfterMinutes === 'number' && Number.isInteger(r.restoreAfterMinutes) && r.restoreAfterMinutes > 0 ? { restoreAfterMinutes: r.restoreAfterMinutes } : null),
   };
   return validate(rule).length > 0 ? null : rule;
 }

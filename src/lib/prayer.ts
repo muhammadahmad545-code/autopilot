@@ -124,8 +124,11 @@ export function prayerTimes(
 }
 
 /** Timestamps of one prayer (plus an offset) for the next `days` days, for the native scheduler. */
+/** The five daily prayers (sunrise is a time, not a prayer). */
+export const FIVE_PRAYERS: PrayerName[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+
 export function upcomingPrayerTimes(
-  prayer: PrayerName,
+  prayer: PrayerName | 'all',
   offsetMinutes: number,
   location: { lat: number; lng: number },
   method: CalcMethod,
@@ -133,15 +136,19 @@ export function upcomingPrayerTimes(
   from: Date = new Date(),
   days = 120,
 ): number[] {
+  const which = prayer === 'all' ? FIVE_PRAYERS : [prayer];
   const out: number[] = [];
   for (let i = 0; i < days; i++) {
     const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
-    const time = prayerTimes(day, location, method, school)[prayer];
-    if (!time) continue;
-    const at = time.getTime() + offsetMinutes * 60_000;
-    if (at > from.getTime()) out.push(at);
+    const times = prayerTimes(day, location, method, school);
+    for (const p of which) {
+      const time = times[p];
+      if (!time) continue;
+      const at = time.getTime() + offsetMinutes * 60_000;
+      if (at > from.getTime()) out.push(at);
+    }
   }
-  return out;
+  return out.sort((a, b) => a - b);
 }
 
 export const CITIES: Location[] = [

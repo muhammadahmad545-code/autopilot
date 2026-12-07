@@ -110,12 +110,14 @@ export default function Rules() {
     setPauseMenu(false);
     apply(() => (until ? Engine.pauseUntil(until) : Engine.setPaused(true)), message);
   };
-  const tomorrowSeven = () => {
+  // The next 7:00: this morning when it is still before 7 (pausing at 2 a.m.), otherwise tomorrow.
+  const nextSeven = () => {
     const d = new Date();
-    d.setDate(d.getDate() + 1);
+    if (d.getHours() >= 7) d.setDate(d.getDate() + 1);
     d.setHours(7, 0, 0, 0);
     return d.getTime();
   };
+  const sevenLabel = new Date(now).getHours() >= 7 ? 'Until 7:00 tomorrow' : 'Until 7:00 this morning';
 
   return (
     <Screen aurora bottomSpace={TAB_BAR_SPACE}>
@@ -151,7 +153,7 @@ export default function Rules() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
             <Chip label="For 1 hour" onPress={() => pauseFor(Date.now() + 3_600_000, 'Paused for 1 hour')} />
             <Chip label="For 3 hours" onPress={() => pauseFor(Date.now() + 3 * 3_600_000, 'Paused for 3 hours')} />
-            <Chip label="Until 7:00 tomorrow" onPress={() => pauseFor(tomorrowSeven(), 'Paused until 7:00 tomorrow')} />
+            <Chip label={sevenLabel} onPress={() => pauseFor(nextSeven(), `Paused ${sevenLabel.toLowerCase()}`)} />
             <Chip label="Until I resume" onPress={() => pauseFor(null, 'All rules paused')} />
           </View>
         </Card>

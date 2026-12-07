@@ -33,6 +33,8 @@ declare class AutopilotEngineModule extends NativeModule<Events> {
   pickBackupFile(): Promise<string | null>;
   writeText(uri: string, text: string): Promise<void>;
   readText(uri: string): Promise<string>;
+  /** The phone's position for prayer times, or null when location is off or not allowed. */
+  currentLocation(): Promise<{ lat: number; lng: number } | null>;
 }
 
 export default requireNativeModule<AutopilotEngineModule>('AutopilotEngine');
