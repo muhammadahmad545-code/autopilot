@@ -315,7 +315,10 @@ adb shell am kill $PKG; sleep 1
 for i in $(seq 1 30); do [ "$(ringer_mode)" = "NORMAL" ] && break; sleep 5; done
 after=$(ringer_mode); echo "ringer after: $after"
 if [ "$after" = "NORMAL" ]; then pass "the ringer went back to how it was, with the app closed"; else fail "the ringer went back to how it was (got $after)"; fi
+# Start fresh (the restored task would reopen the unsaved test rule, which has no tab bar).
+adb shell am force-stop $PKG; sleep 1
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+wait_contains "Activity" 20 >/dev/null
 tap_text "Activity"; sleep 3
 scroll_top
 expect "Back to how it was" 10 "the activity log shows the put-back"
