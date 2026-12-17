@@ -65,6 +65,12 @@ export default function Rules() {
     return prayerTimes(d, location, method, school);
   }, [now, location, method, school]);
   const nextPrayer = PRAYERS.filter((p) => p !== 'sunrise').find((p) => (today[p]?.getTime() ?? 0) > now);
+  // After Isha the next prayer is tomorrow's Fajr.
+  const tomorrowFajr = useMemo(() => {
+    const d = new Date(now);
+    return prayerTimes(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), location, method, school).fajr;
+  }, [now, location, method, school]);
+  const upNext = nextPrayer ? { name: nextPrayer, at: today[nextPrayer] } : { name: 'fajr' as const, at: tomorrowFajr };
 
   const startOfDay = new Date(now).setHours(0, 0, 0, 0);
   const ranToday = log.filter((e) => e.at >= startOfDay && !e.skipped).length;
@@ -166,9 +172,9 @@ export default function Rules() {
             <Text variant="label" color="textMuted">
               Prayer times · {location.name}
             </Text>
-            {nextPrayer && today[nextPrayer] ? (
+            {upNext.at ? (
               <Text variant="label" color="accent">
-                {PRAYER_LABELS[nextPrayer]} {countdown(today[nextPrayer]!.getTime() - now)}
+                {PRAYER_LABELS[upNext.name]} {countdown(upNext.at.getTime() - now)}
               </Text>
             ) : null}
           </View>
@@ -239,7 +245,7 @@ export default function Rules() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
                     {last.failed ? <CircleAlert size={13} color={colors.danger} /> : null}
                     <Text variant="caption" color={last.failed ? 'danger' : 'textFaint'}>
-                      Last ran {formatRelativeTime(last.at)}
+                      Last ran {formatRelativeTime(last.at).replace(/^Just/, 'just')}
                       {last.failed ? ' · an action failed' : ''} · {last.count} run{last.count === 1 ? '' : 's'} logged
                     </Text>
                   </View>

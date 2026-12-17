@@ -12,6 +12,7 @@ The main changes in each version of Autopilot, newest first. Signed APKs are on 
 - **Damaged shared rules can't break the app:** every field of an imported rule or backup is checked, and anything unreadable is skipped.
 - **Wi-Fi rules and VPNs:** with a VPN on, starting Autopilot no longer counts as joining Wi-Fi.
 - **Volumes round properly:** a small percentage no longer means mute.
+- After Isha, the Rules screen shows how long until tomorrow's Fajr.
 - Scrolled content no longer shows through behind the clock, and other apps can no longer press the widget's Pause button.
 
 ## 1.7

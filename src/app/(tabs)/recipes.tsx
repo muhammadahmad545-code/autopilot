@@ -30,7 +30,7 @@ export default function Recipes() {
               <Text variant="caption" color="textMuted">
                 {recipe.blurb}
               </Text>
-              <Text variant="caption" color="accent" numberOfLines={1}>
+              <Text variant="caption" color="accent" numberOfLines={2}>
                 {summarize({ ...recipe.rule, id: '', enabled: true, createdAt: 0 })}
               </Text>
             </View>

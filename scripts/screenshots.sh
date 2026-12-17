@@ -92,7 +92,7 @@ tap "OK"
 adb shell dumpsys battery set ac 1; sleep 8
 adb shell dumpsys battery set level 80; sleep 8
 adb shell dumpsys battery unplug; adb shell dumpsys battery set level 19; sleep 20
-adb shell dumpsys battery set level 100; sleep 12
+adb shell dumpsys battery set level 60; sleep 12
 
 open_app; snap rules
 tap "Activity"; sleep 3; snap activity
