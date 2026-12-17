@@ -71,6 +71,7 @@ export default function Rules() {
   const lastRun = useMemo(() => {
     const map = new Map<string, { at: number; failed: boolean; count: number }>();
     for (const e of log) {
+      if (e.skipped) continue;
       const cur = map.get(e.ruleId);
       if (!cur) map.set(e.ruleId, { at: e.at, failed: e.results.some((r) => r.error), count: 1 });
       else cur.count++;

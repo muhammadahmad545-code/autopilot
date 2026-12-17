@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.BatteryManager
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,6 +74,9 @@ object Engine {
 
   @Synchronized
   fun setRules(context: Context, json: String) {
+    // Run what is already due first: the new list only carries future prayer times, so a rule whose
+    // alarm is a few minutes late would otherwise be lost when the app opens.
+    onAlarm(context, early = 0)
     val prefs = prefs(context)
     val now = System.currentTimeMillis()
     // Compare what the user set, not the precomputed prayer timestamps that change on every sync.
@@ -81,8 +86,21 @@ object Engine {
     if (!prefs.contains(KEY_LAST_CHECK)) editor.putLong(KEY_LAST_CHECK, now)
     // A rule that is new, just turned on, or given a different time starts counting from now, so a
     // 09:00 rule created at 09:30 does not immediately "catch up" on a time from before it existed.
-    for (rule in Rule.parseAll(json)) {
-      if (rule.enabled && rule.isClock && before[rule.id] != shape(rule)) editor.putLong("last:${rule.id}", now)
+    val incoming = Rule.parseAll(json)
+    val level = batteryLevel(context)
+    for (rule in incoming) {
+      if (!rule.enabled || before[rule.id] == shape(rule)) continue
+      if (rule.isClock) editor.putLong("last:${rule.id}", now)
+      // A new or changed battery rule starts from today's level: ready if the level is still on the far
+      // side (so 20% -> 19% counts), waiting if it has already passed.
+      if (rule.triggerType == "battery") {
+        if (level < 0) editor.remove("armed:${rule.id}") else editor.putBoolean("armed:${rule.id}", !batteryCrossed(rule, level))
+      }
+    }
+    // Forget the bookkeeping of deleted rules. Anything they still have to put back stays.
+    val ids = incoming.map { it.id }.toSet()
+    prefs.all.keys.forEach { key ->
+      if ((key.startsWith("last:") || key.startsWith("armed:")) && key.substringAfter(':') !in ids) editor.remove(key)
     }
     editor.putString(KEY_RULES, json).apply()
     refresh(context)
@@ -137,8 +155,8 @@ object Engine {
    * (doze) or not at all (phone off), so this catches up instead of only looking at "now".
    */
   @Synchronized
-  fun onAlarm(context: Context) {
-    runDueRestores(context)
+  fun onAlarm(context: Context, early: Long = EARLY_MS) {
+    runDueRestores(context, early)
     val now = System.currentTimeMillis()
     val prefs = prefs(context)
     val lastCheck = prefs.getLong(KEY_LAST_CHECK, now - 60_000)
@@ -152,15 +170,15 @@ object Engine {
     if (!isPaused(context)) {
       for (rule in rules(context)) {
         if (!rule.enabled || !rule.isClock) continue
-        val due = rule.latestOccurrence(lastCheck, now + EARLY_MS) ?: continue
+        val due = rule.latestOccurrence(lastCheck, now + early) ?: continue
         val lastKey = "last:${rule.id}"
         if (prefs.getLong(lastKey, 0) >= due) continue
         prefs.edit().putLong(lastKey, due).apply()
         val late = now - due
         when {
           late > CATCH_UP_MS -> log(context, rule, describeClock(rule), emptyList(), skipped = "Missed: the phone was off or asleep at ${clockText(due)}")
-          late > 90_000 -> fire(context, rule, "${describeClock(rule)} (ran ${late / 60_000} min late)")
-          else -> fire(context, rule, describeClock(rule))
+          late > 90_000 -> fire(context, rule, "${describeClock(rule)} (ran ${late / 60_000} min late)", at = due)
+          else -> fire(context, rule, describeClock(rule), at = due)
         }
       }
     }
@@ -234,8 +252,8 @@ object Engine {
     val prefs = prefs(context)
     val key = "armed:${rule.id}"
     val threshold = rule.trigger.optInt("level", 20)
-    val above = rule.trigger.optString("direction", "below") == "above"
-    val crossed = if (above) level >= threshold else level < threshold
+    val above = isAbove(rule)
+    val crossed = batteryCrossed(rule, level)
     val rearm = if (above) level <= threshold - BATTERY_HYSTERESIS else level >= threshold + BATTERY_HYSTERESIS
     if (!prefs.contains(key)) {
       // First reading for this rule: armed only if we start on the far side of the threshold.
@@ -256,6 +274,21 @@ object Engine {
     }
   }
 
+  private fun isAbove(rule: Rule) = rule.trigger.optString("direction", "below") == "above"
+
+  private fun batteryCrossed(rule: Rule, level: Int): Boolean {
+    val threshold = rule.trigger.optInt("level", 20)
+    return if (isAbove(rule)) level >= threshold else level < threshold
+  }
+
+  /** The battery level right now (Android keeps the last battery broadcast for anyone to read), or -1. */
+  private fun batteryLevel(context: Context): Int = runCatching {
+    val status = context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return@runCatching -1
+    val level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+    if (level < 0 || scale <= 0) -1 else level * 100 / scale
+  }.getOrDefault(-1)
+
   fun matches(trigger: JSONObject, event: JSONObject): Boolean = when (trigger.optString("type")) {
     "charging", "headphones" -> trigger.optString("state") == event.optString("state")
     "unlock" -> true
@@ -270,8 +303,9 @@ object Engine {
 
   // ---- running and logging -----------------------------------------------------------------------
 
-  fun fire(context: Context, rule: Rule, cause: String) {
-    if (!rule.conditionsMet(System.currentTimeMillis())) {
+  /** [at] is the moment the rule was meant for: a late alarm is judged by its own time, not by now. */
+  fun fire(context: Context, rule: Rule, cause: String, at: Long = System.currentTimeMillis()) {
+    if (!rule.conditionsMet(at)) {
       log(context, rule, cause, emptyList(), skipped = "Outside this rule’s days or hours")
       return
     }
@@ -320,10 +354,10 @@ object Engine {
 
   /** Puts back every rule's settings whose time has come (late alarms and restarts included). */
   @Synchronized
-  fun runDueRestores(context: Context) {
+  fun runDueRestores(context: Context, early: Long = EARLY_MS) {
     val now = System.currentTimeMillis()
     for ((ruleId, pending) in pendingRestores(context)) {
-      if (pending.optLong("at") > now + EARLY_MS) continue
+      if (pending.optLong("at") > now + early) continue
       prefs(context).edit().remove(RESTORE_PREFIX + ruleId).apply()
       val (results, kept) = Restore.apply(context, pending)
       val late = now - pending.optLong("at")

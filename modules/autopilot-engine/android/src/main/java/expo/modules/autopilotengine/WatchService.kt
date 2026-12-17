@@ -181,13 +181,15 @@ class WatchService : Service() {
   private fun watchWifi() {
     val connectivity = getSystemService(ConnectivityManager::class.java)
     // Seed the current state so starting the service does not fire "connected".
-    connectivity.activeNetwork?.let { active ->
-      val caps = connectivity.getNetworkCapabilities(active)
-      if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-        wifiNetwork = active
-        wifiSsid = (if (Build.VERSION.SDK_INT >= 31) clean((caps.transportInfo as? WifiInfo)?.ssid) else null) ?: legacySsid()
-        wifiAnnounced = true
-      }
+    // Look for the Wi-Fi network itself: with a VPN on, the active network is the VPN.
+    @Suppress("DEPRECATION")
+    for (network in connectivity.allNetworks) {
+      val caps = connectivity.getNetworkCapabilities(network) ?: continue
+      if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
+      wifiNetwork = network
+      wifiSsid = (if (Build.VERSION.SDK_INT >= 31) clean((caps.transportInfo as? WifiInfo)?.ssid) else null) ?: legacySsid()
+      wifiAnnounced = true
+      break
     }
 
     val callback = object : ConnectivityManager.NetworkCallback(if (Build.VERSION.SDK_INT >= 31) FLAG_INCLUDE_LOCATION_INFO else 0) {

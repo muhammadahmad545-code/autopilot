@@ -68,7 +68,7 @@ function sun(jd: number): { declination: number; equation: number } {
 
 /**
  * Local clock times for one calendar day, as Date objects in the device's time zone.
- * A prayer the sun never reaches (very high latitudes) is null.
+ * All are null on days the sun never rises or never sets (inside the polar circles), except Dhuhr.
  */
 export function prayerTimes(
   date: Date,
@@ -107,6 +107,17 @@ export function prayerTimes(
     isha: 0,
   };
   raw.isha = typeof config.isha === 'number' ? angleTime(config.isha, 18 / 24, false) : raw.maghrib + config.isha.minutes / 60;
+  // Far from the equator the summer sky never gets dark enough for the Fajr and Isha angles. The usual
+  // angle-based rule then places them at a share of the night (angle / 60) from sunrise and sunset.
+  const night = 24 - (raw.maghrib - raw.sunrise);
+  if (Number.isFinite(night)) {
+    const fajrLimit = (night * config.fajr) / 60;
+    if (!(raw.sunrise - raw.fajr <= fajrLimit)) raw.fajr = raw.sunrise - fajrLimit;
+    if (typeof config.isha === 'number') {
+      const ishaLimit = (night * config.isha) / 60;
+      if (!(raw.isha - raw.maghrib <= ishaLimit)) raw.isha = raw.maghrib + ishaLimit;
+    }
+  }
   // Dhuhr a minute after the zenith, as is customary.
   raw.dhuhr += 1 / 60;
 
@@ -123,10 +134,10 @@ export function prayerTimes(
   return out;
 }
 
-/** Timestamps of one prayer (plus an offset) for the next `days` days, for the native scheduler. */
 /** The five daily prayers (sunrise is a time, not a prayer). */
 export const FIVE_PRAYERS: PrayerName[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
+/** Timestamps of one prayer (plus an offset) for the next `days` days, for the native scheduler. */
 export function upcomingPrayerTimes(
   prayer: PrayerName | 'all',
   offsetMinutes: number,
@@ -138,7 +149,8 @@ export function upcomingPrayerTimes(
 ): number[] {
   const which = prayer === 'all' ? FIVE_PRAYERS : [prayer];
   const out: number[] = [];
-  for (let i = 0; i < days; i++) {
+  // Start from yesterday: "2 h after Isha" can still be ahead when the app opens after midnight.
+  for (let i = -1; i < days; i++) {
     const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
     const times = prayerTimes(day, location, method, school);
     for (const p of which) {

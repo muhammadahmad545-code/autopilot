@@ -29,10 +29,12 @@ object Status {
   fun timeText(at: Long): String {
     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
     val target = Calendar.getInstance().apply { timeInMillis = at }
-    val today = Calendar.getInstance()
+    fun sameDay(daysAhead: Int) = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysAhead) }.let {
+      it.get(Calendar.YEAR) == target.get(Calendar.YEAR) && it.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    }
     return when {
-      target.get(Calendar.YEAR) == today.get(Calendar.YEAR) && target.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR) -> time
-      target.get(Calendar.DAY_OF_YEAR) == (today.get(Calendar.DAY_OF_YEAR) % 365) + 1 -> "tomorrow $time"
+      sameDay(0) -> time
+      sameDay(1) -> "tomorrow $time"
       else -> "${DateFormat.getDateInstance(DateFormat.SHORT).format(Date(at))} $time"
     }
   }

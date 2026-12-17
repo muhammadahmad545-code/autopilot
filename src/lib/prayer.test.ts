@@ -55,3 +55,24 @@ test('upcoming times are in the future, ascending, with the offset applied', () 
   assert.ok(plain.every((t, i) => t > from.getTime() && (i === 0 || t > plain[i - 1])));
   assert.equal(later[0] - plain[0], 15 * 60_000);
 });
+
+test('a summer night too short for the Fajr and Isha angles still has both prayers', () => {
+  // London in June never gets 18 degrees dark. Times are compared as gaps, so the test's time zone does not matter.
+  const london = CITIES.find((c) => c.name === 'London')!;
+  for (const day of [1, 21, 30]) {
+    const t = prayerTimes(new Date(2026, 5, day), london, 'karachi', 'hanafi');
+    const beforeSunrise = (t.sunrise!.getTime() - t.fajr!.getTime()) / 60_000;
+    const afterSunset = (t.isha!.getTime() - t.maghrib!.getTime()) / 60_000;
+    assert.ok(beforeSunrise > 120 && beforeSunrise < 150, `Fajr ${beforeSunrise} min before sunrise`);
+    assert.ok(afterSunset > 120 && afterSunset < 150, `Isha ${afterSunset} min after sunset`);
+  }
+});
+
+test('an offset that crosses midnight is kept when the app opens after midnight', () => {
+  // Two hours west of Lahore's sun but on the same clock: Isha is near 22:45, so "2 h after" is the next day.
+  const west = { lat: 31.5, lng: 45 };
+  const due = prayerTimes(new Date(2026, 5, 21), west, 'karachi', 'hanafi').isha!.getTime() + 120 * 60_000;
+  const opened = new Date(2026, 5, 22, 0, 5);
+  assert.ok(due > opened.getTime());
+  assert.equal(upcomingPrayerTimes('isha', 120, west, 'karachi', 'hanafi', opened, 3)[0], due);
+});

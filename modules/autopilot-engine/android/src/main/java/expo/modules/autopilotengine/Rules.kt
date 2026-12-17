@@ -18,17 +18,20 @@ data class Rule(
   val triggerType: String get() = trigger.optString("type")
   val isClock: Boolean get() = triggerType == "time" || triggerType == "prayer"
 
-  /** Next time this rule should fire by the clock, or null for event-driven triggers. */
+  /**
+   * Next time this rule should fire by the clock, or null for event-driven triggers. Times its own
+   * days or hours rule out are passed over, so "next run" is always a run that will happen.
+   */
   fun nextFireAt(now: Long): Long? = when (triggerType) {
-    "time" -> nextTime(trigger, now)
-    "prayer" -> prayerTimes().firstOrNull { it > now }
+    "time" -> nextTime(trigger, now, ::conditionsMet)
+    "prayer" -> prayerTimes().firstOrNull { it > now && conditionsMet(it) }
     else -> null
   }
 
   /** The most recent scheduled occurrence in (from, to], used to catch up on late or missed alarms. */
   fun latestOccurrence(from: Long, to: Long): Long? = when (triggerType) {
-    "time" -> previousTime(trigger, to)?.takeIf { it > from }
-    "prayer" -> prayerTimes().lastOrNull { it in (from + 1)..to }
+    "time" -> previousTime(trigger, to, ::conditionsMet)?.takeIf { it > from }
+    "prayer" -> prayerTimes().lastOrNull { it in (from + 1)..to && conditionsMet(it) }
     else -> null
   }
 
@@ -74,26 +77,26 @@ data class Rule(
       set(Calendar.MILLISECOND, 0)
     }
 
-    fun nextTime(trigger: JSONObject, now: Long): Long? {
+    fun nextTime(trigger: JSONObject, now: Long, accept: (Long) -> Boolean = { true }): Long? {
       val hour = trigger.optInt("hour", -1)
       val minute = trigger.optInt("minute", -1)
       if (hour !in 0..23 || minute !in 0..59) return null
       val allowed = days(trigger)
       for (i in 0..7) {
         val cal = at(now, i, hour, minute)
-        if (cal.timeInMillis > now && isoDay(cal) in allowed) return cal.timeInMillis
+        if (cal.timeInMillis > now && isoDay(cal) in allowed && accept(cal.timeInMillis)) return cal.timeInMillis
       }
       return null
     }
 
-    fun previousTime(trigger: JSONObject, now: Long): Long? {
+    fun previousTime(trigger: JSONObject, now: Long, accept: (Long) -> Boolean = { true }): Long? {
       val hour = trigger.optInt("hour", -1)
       val minute = trigger.optInt("minute", -1)
       if (hour !in 0..23 || minute !in 0..59) return null
       val allowed = days(trigger)
       for (i in 0..7) {
         val cal = at(now, -i, hour, minute)
-        if (cal.timeInMillis <= now && isoDay(cal) in allowed) return cal.timeInMillis
+        if (cal.timeInMillis <= now && isoDay(cal) in allowed && accept(cal.timeInMillis)) return cal.timeInMillis
       }
       return null
     }

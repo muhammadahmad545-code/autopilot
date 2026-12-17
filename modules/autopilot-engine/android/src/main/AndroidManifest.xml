@@ -34,7 +34,7 @@
     </service>
     <receiver
         android:name="expo.modules.autopilotengine.StatusWidget"
-        android:exported="true"
+        android:exported="false"
         android:label="Autopilot">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

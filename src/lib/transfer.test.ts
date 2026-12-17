@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { RECIPES } from './recipes';
 import { exportRules, importRules } from './transfer';
 import type { Rule } from './types';
 
@@ -64,4 +65,32 @@ test('restoring twice adds nothing, and rules already here are kept as they are'
 
 test('backup file names carry the local date', () => {
   assert.equal(backupFileName(new Date(2026, 10, 30)), 'autopilot-backup-2026-11-30.json');
+});
+
+test('a damaged rule is skipped instead of breaking the screens that show it', () => {
+  const bad = [
+    { ...rule, trigger: { type: 'wifi', state: 'sideways' } },
+    { ...rule, trigger: { type: 'time', days: [] } },
+    { ...rule, trigger: { type: 'time', hour: 9, minute: 0, days: 'Monday' } },
+    { ...rule, trigger: { type: 'prayer', prayer: 'brunch', offsetMinutes: 0 } },
+    { ...rule, actions: [{ type: 'notify' }] },
+    { ...rule, actions: [{ type: 'brightness', percent: 'max' }] },
+    { ...rule, conditions: { days: 5 } },
+    { ...rule, conditions: { window: { start: 'noon', end: 60 } } },
+    null,
+  ];
+  const { rules, skipped } = importRules(JSON.stringify({ app: 'basalt-autopilot', version: 1, rules: [...bad, rule] }), id);
+  assert.equal(skipped, bad.length);
+  assert.equal(rules.length, 1);
+});
+
+test('every recipe survives being shared and imported unchanged', () => {
+  const all = RECIPES.map((r, i) => ({ ...r.rule, id: `r${i}`, enabled: true, createdAt: 1 }));
+  const { rules, skipped } = importRules(exportRules(all), id);
+  assert.equal(skipped, 0);
+  rules.forEach((r, i) => {
+    assert.deepEqual(r.trigger, all[i].trigger);
+    assert.deepEqual(r.actions, all[i].actions);
+    assert.deepEqual(r.conditions, all[i].conditions);
+  });
 });

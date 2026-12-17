@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /** Executes rule actions. Each returns null on success or a short, user-readable reason it could not run. */
 object Actions {
@@ -107,7 +108,9 @@ object Actions {
     }
     val max = audio.getStreamMaxVolume(stream)
     val min = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-    val level = (min + (max - min) * percent.coerceIn(0, 100) / 100.0).toInt()
+    // Round to the nearest step, and never let a small percentage mean mute (5% of 7 steps is not 0).
+    val exact = min + (max - min) * percent.coerceIn(0, 100) / 100.0
+    val level = exact.roundToInt().coerceAtLeast(if (percent > 0) minOf(max, maxOf(min, 1)) else min)
     audio.setStreamVolume(stream, level, 0)
     return null
   }
