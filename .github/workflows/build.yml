@@ -93,7 +93,7 @@ jobs:
         working-directory: android
         env:
           NODE_ENV: production
-        run: ./gradlew :autopilot-engine:testReleaseUnitTest --no-daemon -PreactNativeArchitectures=x86_64
+        run: ./gradlew :autopilot-engine:testDebugUnitTest --no-daemon -PreactNativeArchitectures=x86_64
 
       - name: Collect APKs
         run: |
